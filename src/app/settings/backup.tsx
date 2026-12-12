@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Snackbar, Text, useTheme } from 'react-native-paper';
@@ -111,6 +111,9 @@ export default function BackupScreen() {
           </Button>
           <Button mode="outlined" icon="file-import-outline" onPress={importCsv} loading={busy === 'import'} disabled={!!busy} contentStyle={styles.btn}>
             Import CSV
+          </Button>
+          <Button mode="text" icon="bank-transfer-in" onPress={() => router.push('/import/statement')} disabled={!!busy}>
+            Import a bank statement instead
           </Button>
           <Text variant="bodySmall" style={muted(theme)}>
             Columns: Date, Type (expense / income / transfer), Amount, Category, Account, To account, Paid by, Merchant, Note, Shared.

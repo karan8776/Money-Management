@@ -20,7 +20,7 @@ Offline has four weaknesses. Here is how the app handles each:
 |---|---|
 | Two phones must agree | Every change is recorded per field with a hybrid clock and merged without conflicts (see [ARCHITECTURE.md](ARCHITECTURE.md)). Each phone is also a live copy of the other. |
 | Lost/broken phone = lost data | Encrypted backup file (save to Drive/email/computer), a "last backup" warning on Home, and a weekly automatic backup inside the app. |
-| No bank feeds or live prices | Phase 2 reads bank/UPI SMS on Android and imports bank-statement CSVs. Investment values are entered or imported. An optional NAV refresh (Phase 3) stays **off by default**. |
+| No bank feeds or live prices | Bank statements (Excel/CSV) can be imported today; Phase 2 adds reading bank/UPI SMS on Android. Investment values are entered or imported. An optional NAV refresh (Phase 3) stays **off by default**. |
 | No cloud AI | Insights are deterministic rules computed on the phone. On-device AI is optional, for phones that support it (Phase 4). |
 
 ## Phase 1 — MVP ✅ (built)
@@ -74,6 +74,15 @@ Offline has four weaknesses. Here is how the app handles each:
   - Budgets over the limit or running fast, with per-day targets.
   - Uncategorized items.
 - **Family sync by file**: an encrypted `.fmsync` file shared over WhatsApp, Nearby Share or email. It carries only what the partner hasn't seen; edits merge field by field.
+- **Bank statement import** ✅ (More → Import bank statement):
+  - Reads net-banking downloads as CSV/TSV, Excel `.xlsx`, old Excel `.xls`, and the HTML tables some banks save as `.xls`. PDFs are not supported.
+  - Finds the header row below the bank's preamble and guesses the columns (date, narration, withdrawal/deposit or one amount with Dr/Cr, balance, reference) and the date format; you can change any of them.
+  - The column layout is **saved per bank** (and synced), so the next statement imports in one tap.
+  - Turns narrations like `UPI-SWIGGY-SWIGGY8@YBL-…` into a merchant ("Swiggy") and suggests a category from your own history, then from common Indian merchants.
+  - ATM withdrawals become transfers to Cash, credit-card bill payments become transfers to the card.
+  - **Duplicates**: rows you already entered (same account and amount, within 3 days) are unticked; rows imported before are skipped, even from an overlapping statement or on the partner's phone.
+  - A review list to untick rows or change kind, category and merchant (applied to every row from that merchant).
+  - Checks the statement's closing balance against the app and offers to fix the starting balance.
 - **Backup & export**:
   - Encrypted `.fmbackup` (everything, including private accounts), merge-restore that never deletes anything, weekly automatic backup.
   - **CSV export** for Excel/Sheets and **CSV import** with duplicate detection.
@@ -93,7 +102,6 @@ Offline has four weaknesses. Here is how the app handles each:
   - A **"review detected transactions"** inbox; high-confidence items can be auto-accepted.
 - **Smarter categorization**: merchant/VPA → category rules created automatically from your corrections, plus a small on-device classifier (naive Bayes on merchant tokens).
 - **One-tap Wi-Fi sync**: pair once by QR code, then the phones exchange the same encrypted change sets directly over home Wi-Fi.
-- **Bank statement import** (CSV/XLS) with a saved column layout per bank.
 - **Subscription & recurring detection**: "You pay ₹649 to Netflix every month. Track it?"
 - **Home-screen widget**: month's spend and a quick-add button.
 - **Receipt scan**: on-device ML Kit text recognition fills in the amount and merchant.

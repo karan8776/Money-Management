@@ -9,6 +9,7 @@
 | Storage | `expo-sqlite` with **SQLCipher** + Drizzle ORM (schema in `src/db/schema.ts`, SQL migrations in `drizzle/`) |
 | Crypto | `@noble/hashes` (scrypt, SHA-256), `@noble/ciphers` (XChaCha20-Poly1305), `expo-crypto` for the secure RNG |
 | Device | `expo-secure-store` (Keystore), `expo-local-authentication`, `expo-notifications`, `expo-file-system`, `expo-sharing`, `expo-document-picker` |
+| Statement files | `papaparse` (CSV), `fflate` (unzips .xlsx), a small built-in reader for old .xls (BIFF8) |
 | Tests | Jest on Node, with `better-sqlite3` running the **same schema and migrations** |
 
 ## Folders
@@ -21,6 +22,7 @@ src/
   repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
+  import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing
   platform/   device glue: secure storage, files/share sheet, reminders, lock, startup tasks
   ui/         theme, shared components, charts, React hooks (useQuery, useStore)
   seed/       default Indian categories and account types
@@ -58,6 +60,7 @@ Phone-only tables:
    - default categories `cat-<key>`
    - budgets `budget-<category>`
    - auto-posted recurring items `rec-<rule>-<date>`
+   - imported statement rows `imp-<hash of account, date, amount, direction, reference or narration, n-th occurrence>`
 
    Two phones doing the same thing offline therefore converge to one row.
 5. **Private accounts** (and their transactions and rules) are filtered out of sync files. Making one shared re-stamps its
@@ -81,12 +84,13 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 44 unit tests.
+- `npm test`: 66 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
   - Envelope round-trip, wrong passphrase, tampering.
   - Join, sync both ways and restore through the real file format; CSV round-trip and duplicate skipping.
+  - Statement import: `.xls` (including a 600-row file with continued shared strings), `.xlsx`, HTML and CSV fixtures; Indian date/amount formats; narration → merchant; duplicate and re-import detection; balance reconciliation.
   - Recurring posting that is idempotent across runs.
 - `npm run typecheck`, `npm run lint`.
 - The web preview (`npm run web`) was driven with Playwright through the full flow:

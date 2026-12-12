@@ -62,6 +62,7 @@ export default function More() {
           'backup-restore',
           '/settings/backup',
         )}
+        {item('Import bank statement', 'Excel or CSV from net banking', 'bank-transfer-in', '/import/statement')}
         {item('Security & privacy', 'App lock, hide amounts, reminders', 'shield-lock-outline', '/settings/security')}
       </Card>
 
