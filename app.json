@@ -83,6 +83,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "83361d85-db6c-410b-a3b1-994d133b4918"
+      }
+    },
+    "owner": "karan48s-team"
   }
 }
