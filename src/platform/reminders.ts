@@ -1,0 +1,69 @@
+import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
+import { Platform } from 'react-native';
+
+import type { Store } from '@/db/store';
+import { addDays, fromISODate, today } from '@/domain/dates';
+import { formatINR } from '@/domain/money';
+import { upcomingItems } from '@/repos/recurring';
+import { DEVICE } from '@/repos/setup';
+
+/**
+ * Local reminders for bills, SIPs and other recurring items. Everything is
+ * scheduled on the phone; nothing is sent to any server.
+ */
+
+const CHANNEL = 'reminders';
+
+export async function ensureReminderPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(CHANNEL, {
+      name: 'Bill & payment reminders',
+      importance: AndroidImportance.DEFAULT,
+    });
+  }
+  const current = await Notifications.getPermissionsAsync();
+  if (current.granted) return true;
+  const res = await Notifications.requestPermissionsAsync();
+  return res.granted;
+}
+
+export function configureNotificationHandler(): void {
+  if (Platform.OS === 'web') return;
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+  });
+}
+
+/** Replaces all scheduled reminders with the next 30 days of recurring items. */
+export async function rescheduleReminders(store: Store): Promise<number> {
+  if (Platform.OS === 'web') return 0;
+  if (store.getDevice(DEVICE.remindersEnabled) === '0') {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+    return 0;
+  }
+  const perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) return 0;
+  await Notifications.cancelAllScheduledNotificationsAsync();
+  const now = Date.now();
+  let count = 0;
+  for (const item of upcomingItems(store, today(), 30)) {
+    if (item.overdue) continue;
+    const remindOn = addDays(item.date, -Math.max(0, item.rule.remindDaysBefore));
+    const when = fromISODate(remindOn);
+    when.setHours(9, 0, 0, 0);
+    if (when.getTime() <= now) continue;
+    const verb = item.rule.kind === 'income' ? 'expected' : item.rule.autoPost ? 'will be recorded' : 'is due';
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `${item.rule.name}: ${formatINR(item.rule.amount)}`,
+        body: item.date === remindOn ? `${verb} today.` : `${verb} on ${item.date.slice(8)}/${item.date.slice(5, 7)}.`,
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
+    });
+    count += 1;
+    if (count >= 40) break;
+  }
+  return count;
+}

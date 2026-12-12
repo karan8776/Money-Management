@@ -1,0 +1,345 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Banner, FAB, IconButton, Text, TouchableRipple, useTheme } from 'react-native-paper';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { formatDate, today } from '@/domain/dates';
+import type { Insight } from '@/domain/insights';
+import { formatINR } from '@/domain/money';
+import { daysSinceBackup } from '@/platform/startup';
+import { buildDashboard } from '@/repos/dashboard';
+import { DEVICE, listMembers, SETTINGS } from '@/repos/setup';
+import { accountIcon } from '@/seed/defaults';
+import { Donut, TrendBars } from '@/ui/charts';
+import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { useHideAmounts, useQuery, useStore } from '@/ui/data';
+
+export default function Home() {
+  const theme = useTheme();
+  const store = useStore();
+  const t = useTone();
+  const { width } = useWindowDimensions();
+  const contentWidth = Math.min(width, 720) - 32;
+  const [offset, setOffset] = useState(0);
+  const [showAllInsights, setShowAllInsights] = useState(false);
+  const hidden = useHideAmounts();
+
+  const d = useQuery((s) => buildDashboard(s, today(), offset), [offset]);
+  const members = useQuery(listMembers);
+  const meName = useQuery((s) => members.find((m) => m.id === s.getDevice(DEVICE.meMemberId))?.name, [members]);
+  const familyName = useQuery((s) => s.getFamilySetting(SETTINGS.familyName, 'Family'));
+  const backupDays = useQuery(daysSinceBackup);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  const overall = d.budgets.find((b) => b.budget.categoryId === null);
+  const insights = showAllInsights ? d.insights : d.insights.slice(0, 3);
+  const topCats = d.categories.slice(0, 6);
+  const memberName = (id: string | null) => members.find((m) => m.id === id);
+  const needsBackup = !bannerDismissed && (backupDays === null || backupDays > 14) && d.totals.expense + d.totals.income > 0;
+
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: theme.colors.background }}>
+      <ScrollView contentContainerStyle={[styles.screen, { maxWidth: 720, alignSelf: 'center', width: '100%' }]}>
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text variant="bodyMedium" style={muted(theme)}>
+              {meName ? `Hi ${meName} 👋` : familyName}
+            </Text>
+            <Text variant="headlineSmall" style={{ fontWeight: '800' }}>
+              {familyName}
+            </Text>
+          </View>
+          <IconButton
+            icon={hidden ? 'eye-off-outline' : 'eye-outline'}
+            accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
+            onPress={() => store.setDevice(DEVICE.hideAmounts, hidden ? '0' : '1')}
+          />
+        </View>
+
+        <Banner
+          visible={needsBackup}
+          icon="cloud-upload-outline"
+          actions={[
+            { label: 'Later', onPress: () => setBannerDismissed(true) },
+            { label: 'Back up now', onPress: () => router.push('/settings/backup') },
+          ]}
+          style={{ borderRadius: 16 }}
+        >
+          {backupDays === null
+            ? 'Your data lives only on this phone. Save an encrypted backup somewhere safe (Drive, email, computer).'
+            : `Last backup was ${backupDays} days ago. Save a fresh one so nothing is lost if the phone is.`}
+        </Banner>
+
+        {/* Period switcher + hero */}
+        <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
+          <View style={styles.periodRow}>
+            <IconButton icon="chevron-left" size={20} onPress={() => setOffset((o) => o + 1)} accessibilityLabel="Previous month" />
+            <Text variant="titleSmall" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer }}>
+              {d.period.rangeLabel === d.period.label ? d.period.label : `${d.period.label} · ${d.period.rangeLabel}`}
+            </Text>
+            <IconButton
+              icon="chevron-right"
+              size={20}
+              disabled={offset === 0}
+              onPress={() => setOffset((o) => Math.max(0, o - 1))}
+              accessibilityLabel="Next month"
+            />
+          </View>
+          <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
+            Spent
+          </Text>
+          <Money value={d.totals.expense} variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
+          {overall ? (
+            <View style={{ gap: 6, marginTop: 8 }}>
+              <ProgressBar
+                value={overall.status.usedPct}
+                color={overall.status.pace === 'exceeded' || overall.status.pace === 'too_fast' ? t.expense : theme.colors.primary}
+                track={`${theme.colors.onPrimaryContainer}22`}
+              />
+              <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
+                {overall.status.remaining >= 0
+                  ? `${hidden ? '••••' : formatINR(overall.status.remaining)} left of budget · about ${
+                      hidden ? '••••' : formatINR(overall.status.dailyAllowance)
+                    } a day`
+                  : 'Over the monthly budget'}
+              </Text>
+            </View>
+          ) : null}
+          <View style={styles.heroStats}>
+            <HeroStat label="Income" value={d.totals.income} color={t.income} />
+            <HeroStat label="Saved" value={d.totals.net} color={d.totals.net >= 0 ? t.income : t.expense} />
+            <View style={{ flex: 1 }}>
+              <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
+                Savings rate
+              </Text>
+              <Text variant="titleMedium" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer }}>
+                {d.totals.income > 0 ? `${d.totals.savingsRate}%` : '—'}
+              </Text>
+            </View>
+          </View>
+        </Card>
+
+        {/* Insights */}
+        {d.insights.length ? (
+          <>
+            <SectionTitle
+              title="Insights for you"
+              action={
+                d.insights.length > 3 ? (
+                  <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => setShowAllInsights((v) => !v)}>
+                    {showAllInsights ? 'Show less' : `All ${d.insights.length}`}
+                  </Text>
+                ) : null
+              }
+            />
+            {insights.map((i) => (
+              <InsightCard key={i.id} insight={i} />
+            ))}
+          </>
+        ) : null}
+
+        {/* Categories */}
+        <SectionTitle title="Where the money went" />
+        <Card>
+          {topCats.length === 0 ? (
+            <EmptyState icon="chart-donut" title="No spending yet" body="Tap + to record your first expense." />
+          ) : (
+            <View style={{ gap: 12 }}>
+              <View style={{ alignItems: 'center' }}>
+                <Donut slices={d.categories.map((c) => ({ value: c.total, color: c.color, label: c.name }))} total={d.totals.expense} />
+              </View>
+              {topCats.map((c) => {
+                const pct = d.totals.expense ? Math.round((c.total / d.totals.expense) * 100) : 0;
+                return (
+                  <TouchableRipple
+                    key={c.categoryId ?? 'none'}
+                    onPress={() =>
+                      router.push({ pathname: '/transactions', params: { categoryId: c.categoryId ?? 'none', from: d.period.start, to: d.period.end } })
+                    }
+                    style={{ borderRadius: 12 }}
+                  >
+                    <View style={[styles.row, { gap: 12, paddingVertical: 4 }]}>
+                      <CategoryAvatar icon={c.icon} color={c.color} size={36} />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                          <Text variant="bodyMedium" style={{ fontWeight: '600', flex: 1 }} numberOfLines={1}>
+                            {c.name}
+                          </Text>
+                          <Money value={c.total} variant="bodyMedium" style={{ fontWeight: '600' }} />
+                        </View>
+                        <View style={[styles.row, { gap: 8 }]}>
+                          <View style={{ flex: 1 }}>
+                            <ProgressBar value={pct} color={c.color} />
+                          </View>
+                          <Text variant="labelSmall" style={[muted(theme), { width: 64, textAlign: 'right' }]}>
+                            {pct}% · {c.count}×
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </TouchableRipple>
+                );
+              })}
+            </View>
+          )}
+        </Card>
+
+        {/* Trend */}
+        <SectionTitle title="Last 6 months" />
+        <Card>
+          <TrendBars data={d.trend} width={contentWidth - 32} />
+        </Card>
+
+        {/* Upcoming */}
+        {d.upcoming.length ? (
+          <>
+            <SectionTitle
+              title="Coming up"
+              action={
+                <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/recurring')}>
+                  Manage
+                </Text>
+              }
+            />
+            <Card padded={false}>
+              {d.upcoming.slice(0, 5).map((u, idx) => (
+                <View
+                  key={`${u.rule.id}-${u.date}`}
+                  style={[styles.listRow, idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
+                >
+                  <Icon name={u.overdue ? 'alert-circle-outline' : 'calendar'} color={u.overdue ? t.expense : theme.colors.onSurfaceVariant} />
+                  <View style={{ flex: 1 }}>
+                    <Text variant="bodyMedium" style={{ fontWeight: '600' }}>
+                      {u.rule.name}
+                    </Text>
+                    <Text variant="bodySmall" style={muted(theme)}>
+                      {u.overdue ? 'Overdue since ' : ''}
+                      {formatDate(u.date, false)}
+                      {u.rule.autoPost ? ' · auto' : ''}
+                    </Text>
+                  </View>
+                  <Money value={u.rule.amount} kind={u.rule.kind === 'income' ? 'income' : undefined} variant="bodyMedium" />
+                </View>
+              ))}
+            </Card>
+          </>
+        ) : null}
+
+        {/* Members */}
+        {members.length > 1 && d.totals.expense > 0 ? (
+          <>
+            <SectionTitle title="Who spent" />
+            <Card>
+              <View style={{ gap: 10 }}>
+                {d.members
+                  .slice()
+                  .sort((a, b) => b.total - a.total)
+                  .map((m) => {
+                    const mem = memberName(m.memberId);
+                    const pct = Math.round((m.total / d.totals.expense) * 100);
+                    return (
+                      <View key={m.memberId ?? 'none'} style={{ gap: 4 }}>
+                        <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                          <Text variant="bodyMedium">{mem ? `${mem.emoji} ${mem.name}` : 'Not set'}</Text>
+                          <Money value={m.total} variant="bodyMedium" />
+                        </View>
+                        <ProgressBar value={pct} color={mem?.color ?? theme.colors.outline} />
+                      </View>
+                    );
+                  })}
+              </View>
+            </Card>
+          </>
+        ) : null}
+
+        {/* Accounts */}
+        <SectionTitle
+          title="Accounts"
+          action={
+            <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/accounts')}>
+              Manage
+            </Text>
+          }
+        />
+        <Card padded={false}>
+          {d.balances.map((b, idx) => (
+            <Pressable
+              key={b.account.id}
+              onPress={() => router.push({ pathname: '/transactions', params: { accountId: b.account.id } })}
+              style={[styles.listRow, idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
+            >
+              <CategoryAvatar icon={accountIcon(b.account.type)} color={theme.colors.primary} size={36} />
+              <View style={{ flex: 1 }}>
+                <Text variant="bodyMedium" style={{ fontWeight: '600' }}>
+                  {b.account.name}
+                  {b.account.isPrivate ? '  🔒' : ''}
+                </Text>
+                <Text variant="bodySmall" style={muted(theme)}>
+                  {b.account.type === 'credit_card' ? (b.balance < 0 ? 'Amount due' : 'No dues') : b.account.type.replace('_', ' ')}
+                </Text>
+              </View>
+              <Money value={b.balance} kind={b.balance < 0 ? 'expense' : undefined} variant="bodyMedium" style={{ fontWeight: '600' }} />
+            </Pressable>
+          ))}
+          <View style={[styles.listRow, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}>
+            <Text variant="bodyMedium" style={{ flex: 1, fontWeight: '700' }}>
+              Net worth
+            </Text>
+            <Money value={d.netWorth} variant="titleMedium" style={{ fontWeight: '800' }} />
+          </View>
+        </Card>
+
+        <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center', marginTop: 8 }]}>
+          Insights are general guidance, not professional financial advice.
+        </Text>
+      </ScrollView>
+      <FAB icon="plus" label="Add" style={styles.fab} onPress={() => router.push('/add')} />
+    </SafeAreaView>
+  );
+}
+
+function HeroStat({ label, value, color }: { label: string; value: number; color: string }) {
+  const theme = useTheme();
+  return (
+    <View style={{ flex: 1 }}>
+      <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
+        {label}
+      </Text>
+      <Money value={value} compact variant="titleMedium" style={{ fontWeight: '700', color: theme.dark ? color : theme.colors.onPrimaryContainer }} />
+    </View>
+  );
+}
+
+function InsightCard({ insight }: { insight: Insight }) {
+  const theme = useTheme();
+  const t = useTone();
+  const color = { warning: t.expense, tip: t.warning, good: t.income, info: theme.colors.primary }[insight.tone];
+  return (
+    <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
+      <View style={[styles.insightIcon, { backgroundColor: `${color}1F` }]}>
+        <Icon name={insight.icon} color={color} size={22} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="titleSmall" style={{ fontWeight: '700' }}>
+          {insight.title}
+        </Text>
+        <Text variant="bodyMedium" style={muted(theme)}>
+          {insight.body}
+        </Text>
+      </View>
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: 16, gap: 12, paddingBottom: 120 },
+  header: { flexDirection: 'row', alignItems: 'center' },
+  periodRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: -8, marginHorizontal: -8 },
+  heroStats: { flexDirection: 'row', marginTop: 16, gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  insightIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  fab: { position: 'absolute', right: 16, bottom: 16 },
+});

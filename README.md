@@ -1,0 +1,68 @@
+# Family Money
+
+A private, offline money manager for a family, built for India (₹, UPI, SIPs). Track spending together on two phones,
+see where the money goes, stick to budgets, and get on-device suggestions to save and invest more.
+
+- **No server, no account, no cloud.** Data lives encrypted on your phones.
+- **Two phones, one family.** Share an encrypted sync file (WhatsApp / Nearby Share) and edits merge automatically.
+- **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.
+
+See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the feature list and plan, and
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how sync and encryption work.
+
+## Install on your Android phones
+
+The app is not on the Play Store; you build an APK once and install it on both phones.
+
+### Option A: Expo cloud build (no Android Studio needed)
+
+1. Install Node.js 20+ and create a free account at expo.dev.
+2. In this folder:
+   ```bash
+   npm install
+   npx eas-cli@latest login
+   npx eas-cli@latest build -p android --profile preview
+   ```
+   The first build asks to create a signing key; let EAS manage it, so future updates install over the old app.
+3. Open the link EAS prints on each phone, download the APK and install it. Android asks once to allow installs from
+   that app.
+
+### Option B: Build locally
+
+Install Android Studio (with an SDK), connect the phone with USB debugging on, then:
+
+```bash
+npm install
+npx expo run:android --variant release
+```
+
+### Updating later
+
+Build again the same way and install the new APK over the old one; data is kept. Use the **same signing key** every
+time: an APK signed with a different key will not install over the old one, and uninstalling deletes the app's data.
+Make a backup first anyway: More → Backup & export.
+
+## First run
+
+1. **Phone 1:** "Start a new family". Enter both names, the day your month starts (e.g. salary day), your accounts, and
+   a **family passphrase**. Write the passphrase down.
+2. **Phone 2:** More → Family sync → **Send sync file** on phone 1, share it to phone 2. On phone 2 choose
+   **"Join partner / restore backup"**, pick the file, enter the passphrase, and choose who you are.
+3. From then on, either phone can send a sync file whenever you want to catch up. Only new changes are sent.
+
+## Develop
+
+```bash
+npm install
+npm test            # unit tests (domain, sync, data layer)
+npm run typecheck
+npm run lint
+npm run web         # browser preview for quick UI work (data stays in the browser)
+npm run db:generate # after changing src/db/schema.ts, creates a migration in drizzle/
+```
+
+The web preview needs cross-origin isolation for SQLite's WebAssembly build. If your browser shows "Could not open your
+data", serve with the headers `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: credentialless`. Phones don't need this.
+
+Insights are general guidance, not professional financial advice.

@@ -1,0 +1,77 @@
+import { eq, or } from 'drizzle-orm';
+
+import { accounts, recurringRules, transactions, type AccountType, type CategoryGroup, type CategoryKind } from '@/db/schema';
+import type { Store } from '@/db/store';
+
+export interface AccountInput {
+  name: string;
+  type: AccountType;
+  ownerId: string | null;
+  openingBalance: number;
+  creditLimit?: number | null;
+  isPrivate?: boolean;
+}
+
+export function saveAccount(store: Store, input: AccountInput, id?: string): string {
+  if (!input.name.trim()) throw new Error('Give the account a name.');
+  const values = { ...input, name: input.name.trim() };
+  if (!id) return store.insert('accounts', { ...values, isPrivate: input.isPrivate ?? false });
+  store.batch(() => {
+    const before = store.read.select().from(accounts).where(eq(accounts.id, id)).get();
+    // Private → shared: re-send the account and its history so the partner receives it.
+    // Shared → private is not allowed: the partner already has the data.
+    const makeShared = before?.isPrivate && input.isPrivate === false;
+    store.update('accounts', id, { ...values, isPrivate: before?.isPrivate && !makeShared ? true : false });
+    if (makeShared) {
+      store.restamp('accounts', id);
+      const txs = store.read
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(or(eq(transactions.accountId, id), eq(transactions.toAccountId, id)))
+        .all();
+      for (const t of txs) store.restamp('transactions', t.id);
+      const rules = store.read
+        .select({ id: recurringRules.id })
+        .from(recurringRules)
+        .where(or(eq(recurringRules.accountId, id), eq(recurringRules.toAccountId, id)))
+        .all();
+      for (const r of rules) store.restamp('recurring_rules', r.id);
+    }
+  });
+  return id;
+}
+
+export function archiveAccount(store: Store, id: string, archived = true): void {
+  store.update('accounts', id, { archived });
+}
+
+export interface CategoryInput {
+  name: string;
+  kind: CategoryKind;
+  icon: string;
+  color: string;
+  group: CategoryGroup | null;
+}
+
+export function saveCategory(store: Store, input: CategoryInput, id?: string): string {
+  if (!input.name.trim()) throw new Error('Give the category a name.');
+  const values = { ...input, name: input.name.trim() };
+  if (id) {
+    store.update('categories', id, values);
+    return id;
+  }
+  return store.insert('categories', { ...values, sort: 1000 });
+}
+
+export function archiveCategory(store: Store, id: string): void {
+  store.update('categories', id, { archived: true });
+}
+
+export function saveMember(store: Store, input: { name: string; emoji: string; color: string }, id?: string): string {
+  if (!input.name.trim()) throw new Error('Enter a name.');
+  if (id) {
+    store.update('members', id, { ...input, name: input.name.trim() });
+    return id;
+  }
+  return store.insert('members', { ...input, name: input.name.trim(), sort: 100 });
+}

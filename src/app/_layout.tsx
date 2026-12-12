@@ -1,0 +1,119 @@
+import '@/lib/polyfills';
+
+import { Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
+import { AppState, StyleSheet, useColorScheme, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ActivityIndicator, Button, PaperProvider, Text } from 'react-native-paper';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { openStore } from '@/db/client';
+import type { Store } from '@/db/store';
+import { unlock } from '@/platform/lock';
+import { configureNotificationHandler } from '@/platform/reminders';
+import { runStartupTasks } from '@/platform/startup';
+import { DEVICE, isOnboarded } from '@/repos/setup';
+import { Icon } from '@/ui/components';
+import { StoreProvider } from '@/ui/data';
+import { darkTheme, lightTheme, navTheme } from '@/ui/theme';
+
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+configureNotificationHandler();
+
+/** Lock again if the app was in the background longer than this. */
+const RELOCK_AFTER_MS = 60_000;
+
+export default function RootLayout() {
+  const scheme = useColorScheme();
+  const dark = scheme === 'dark';
+  const theme = dark ? darkTheme : lightTheme;
+  const [store, setStore] = useState<Store | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    openStore()
+      .then(async (s) => {
+        setStore(s);
+        if (isOnboarded(s)) await runStartupTasks(s);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => SplashScreen.hideAsync().catch(() => undefined));
+  }, []);
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <PaperProvider theme={theme}>
+          <ThemeProvider value={navTheme(theme, dark)}>
+            <StatusBar style={dark ? 'light' : 'dark'} />
+            {error ? (
+              <Centered>
+                <Icon name="alert-circle-outline" size={40} color={theme.colors.error} />
+                <Text variant="titleMedium">Could not open your data</Text>
+                <Text variant="bodySmall" style={{ textAlign: 'center' }}>
+                  {error}
+                </Text>
+              </Centered>
+            ) : !store ? (
+              <Centered>
+                <ActivityIndicator />
+              </Centered>
+            ) : (
+              <StoreProvider store={store}>
+                <LockGate store={store}>
+                  <Stack screenOptions={{ headerShadowVisible: false, headerTitleStyle: { fontWeight: '700' } }}>
+                    <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                    <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+                    <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Add transaction' }} />
+                  </Stack>
+                </LockGate>
+              </StoreProvider>
+            )}
+          </ThemeProvider>
+        </PaperProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <View style={styles.centered}>{children}</View>;
+}
+
+/** Asks for fingerprint / PIN when the app lock is on: at start and after time in the background. */
+function LockGate({ store, children }: { store: Store; children: React.ReactNode }) {
+  const enabled = store.getDevice(DEVICE.lockEnabled) === '1';
+  const [locked, setLocked] = useState(enabled);
+
+  useEffect(() => {
+    let backgroundAt = 0;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') backgroundAt = Date.now();
+      if (state === 'active' && backgroundAt && Date.now() - backgroundAt > RELOCK_AFTER_MS) {
+        if (store.getDevice(DEVICE.lockEnabled) === '1') setLocked(true);
+      }
+    });
+    return () => sub.remove();
+  }, [store]);
+
+  useEffect(() => {
+    if (locked) unlock().then((ok) => ok && setLocked(false));
+  }, [locked]);
+
+  if (!locked) return <>{children}</>;
+  return (
+    <Centered>
+      <Icon name="shield-lock-outline" size={48} />
+      <Text variant="titleLarge">Family Money is locked</Text>
+      <Button mode="contained" onPress={() => unlock().then((ok) => ok && setLocked(false))}>
+        Unlock
+      </Button>
+    </Centered>
+  );
+}
+
+const styles = StyleSheet.create({
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
+});
