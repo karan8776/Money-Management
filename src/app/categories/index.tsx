@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Chip, Dialog, HelperText, Portal, SegmentedButtons, Text, TextInput, useTheme } from 'react-native-paper';
@@ -90,6 +90,9 @@ export default function Categories() {
         </Card>
         <Button mode="contained" icon="plus" onPress={() => open()}>
           New category
+        </Button>
+        <Button icon="auto-fix" onPress={() => router.push('/categories/rules')}>
+          Category rules & missing categories
         </Button>
       </ScrollView>
       <Portal>

@@ -142,7 +142,22 @@ Offline has four weaknesses. Here is how the app handles each:
   - A notification when a bank SMS arrives while the app is closed (the text is hidden when "hide amounts" is on); a
     note in the app when one arrives while it is open; a "to review" card on Home.
   - Everything stays on the phone: SMS text is kept only in a phone-only table, never synced or backed up.
-- **Smarter categorization**: merchant/VPA → category rules created automatically from your corrections, plus a small on-device classifier (naive Bayes on merchant tokens).
+- **Smarter categorization** ✅ (built; More → Category rules):
+  - A category is suggested from, in order: **your rules**, **what you chose for that payee before** (recent choices
+    count most, so two corrections in a row change it but a one-off doesn't), **payees with similar names** (a small
+    naive Bayes classifier over the words of payee names, trained on your own transactions on the phone), then
+    well-known Indian merchants. Used by Add, statement import, Add from SMS and SMS auto-capture.
+  - Payees are matched however the bank writes them: `SWIGGY8@YBL`, `Swiggy BLR` and `Swiggy` are the same payee
+    (company suffixes, UPI handles and city codes are ignored), while `Swiggy Instamart` stays separate.
+  - **Rules from your corrections**: changing a suggested category while reviewing an SMS or a statement makes a rule
+    for that payee. After editing a transaction's category, the app offers "Use Food delivery for Swiggy from now on"
+    and "Also change 12 other Swiggy transactions from Dining out".
+  - **Keyword rules** added by hand ("contains *petrol pump*" → Fuel), with "also change N past transactions".
+  - **Fill in missing categories**: transactions without a category, grouped by payee, with a suggestion for each;
+    sure ones are ticked, guesses are not.
+  - SMS auto-capture adds a message by itself only when its category is certain (a rule, a clear history, a well-known
+    merchant), never on a guess from similar payees.
+  - Rules sync to the partner's phone; one made from a private account's transaction stays on this phone.
 - **One-tap Wi-Fi sync**: pair once by QR code, then the phones exchange the same encrypted change sets directly over home Wi-Fi.
 - **Subscription & recurring detection**: "You pay ₹649 to Netflix every month. Track it?"
 - **Home-screen widget**: month's spend and a quick-add button.

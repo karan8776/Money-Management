@@ -20,6 +20,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
 - **Bank SMS auto-capture (Android).** Bank, card and UPI SMS are read as they arrive (and, if you want, the last 30
   days or 6 months). Clear ones are added by themselves; unsure ones wait in a short review list, with a notification
   when the app is closed. Only bank senders are read, and messages never leave the phone.
+- **Smarter categories.** Learns from your own choices: rules from your corrections, recent choices for a payee,
+  payees with similar names, then well-known Indian merchants. Fills in missing categories in one go.
 - **Add from SMS.** Paste bank, card or UPI messages and they become transactions after a quick check: amount, payee,
   account (from its last digits), category and date filled in, OTPs and offers skipped, duplicates caught.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.

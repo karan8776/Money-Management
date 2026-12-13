@@ -66,6 +66,7 @@ export default function More() {
       <Card padded={false}>
         {item('Accounts', 'Bank, cash, cards, wallets', 'bank-outline', '/accounts')}
         {item('Categories', 'Rename, recolor or add your own', 'shape-outline', '/categories')}
+        {item('Category rules', 'Auto-categorizing: your rules, fill in missing categories', 'auto-fix', '/categories/rules')}
         {item('Recurring & bills', 'Rent, EMI, SIP, salary, subscriptions', 'calendar-sync-outline', '/recurring')}
       </Card>
 

@@ -4,6 +4,7 @@ import { transactions, type Transaction, type TxKind } from '@/db/schema';
 import type { Store } from '@/db/store';
 import { today, type ISODate } from '@/domain/dates';
 
+import { suggestCategoryDetail } from './categorize';
 import { DEVICE } from './setup';
 
 export interface TxInput {
@@ -99,25 +100,13 @@ export function listTransactions(store: Store, f: TxFilter = {}): Transaction[] 
     .all();
 }
 
-/** The category most often used with this merchant before (learned from your own history). */
-export function suggestCategory(store: Store, merchant: string): string | null {
-  const m = merchant.trim();
-  if (m.length < 2) return null;
-  const row = store.read
-    .select({ categoryId: transactions.categoryId, n: sql<number>`count(*)` })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.deleted, false),
-        sql`lower(${transactions.merchant}) = lower(${m})`,
-        sql`${transactions.categoryId} is not null`,
-      ),
-    )
-    .groupBy(transactions.categoryId)
-    .orderBy(desc(sql`count(*)`))
-    .limit(1)
-    .get();
-  return row?.categoryId ?? null;
+/**
+ * The category to suggest for a payee: a rule, your own history (recent choices first), similar payees,
+ * or a common Indian merchant's. See `repos/categorize.ts`.
+ */
+export function suggestCategory(store: Store, merchant: string, kind: 'expense' | 'income' = 'expense'): string | null {
+  if (merchant.trim().length < 2) return null;
+  return suggestCategoryDetail(store, merchant, kind)?.categoryId ?? null;
 }
 
 /** Merchants used before, matching a prefix, most frequent first. */

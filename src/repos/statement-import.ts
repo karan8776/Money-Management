@@ -4,7 +4,7 @@ import { and, eq, gte, inArray, like, lte, or } from 'drizzle-orm';
 import { accounts, familySettings, transactions, type TxKind } from '@/db/schema';
 import type { Store } from '@/db/store';
 import { addDays, daysBetween, type ISODate } from '@/domain/dates';
-import { categoryKeyFor, guessBank, isAtmWithdrawal, isCardBillPayment, isCardPaymentReceived } from '@/import/categorize';
+import { guessBank, isAtmWithdrawal, isCardBillPayment, isCardPaymentReceived } from '@/import/categorize';
 import {
   chronological,
   extractRows,
@@ -22,8 +22,8 @@ import { readTable, type Table } from '@/import/table';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
 import { accountBalances } from './reports';
-import { DEVICE, listAccounts, listCategories } from './setup';
-import { suggestCategory } from './transactions';
+import { DEVICE, listAccounts } from './setup';
+import { learnFromCorrections, suggestCategoryDetail, type Correction } from './categorize';
 
 /**
  * Bank statement import: open a file, remember each bank's column layout (synced to
@@ -143,6 +143,9 @@ export interface ImportItem {
   merchant: string;
   kind: TxKind;
   categoryId: string | null;
+  /** The category the app suggested; a different one chosen in the review becomes a rule for the payee. */
+  suggestedCategoryId: string | null;
+  categorySure: boolean;
   /** The other account of a transfer (card paid, cash withdrawn into...). */
   counterAccountId: string | null;
   /** new; imported = this exact row was imported before; duplicate = looks like a transaction already entered. */
@@ -165,21 +168,14 @@ export interface MovementHints {
 export interface Movement {
   kind: TxKind;
   categoryId: string | null;
+  /** The category is certain enough to add without a review (a rule, a clear history, a well-known merchant). */
+  categorySure: boolean;
   counterAccountId: string | null;
 }
 
-/** A category for a payee: the one you used for it before, else a common Indian merchant's. */
-export function suggestCategoryFor(
-  store: Store,
-  merchant: string,
-  text: string,
-  kind: 'expense' | 'income',
-  catKind: Map<string, string> = new Map(listCategories(store).map((c) => [c.id, c.kind])),
-): string | null {
-  const learned = suggestCategory(store, merchant);
-  if (learned && catKind.get(learned) === kind) return learned;
-  const key = categoryKeyFor(`${merchant} ${text}`, kind);
-  return key && catKind.get(`cat-${key}`) === kind ? `cat-${key}` : null;
+/** A category for a payee: a rule, the one you used for it before, a similar payee's, else a common Indian merchant's. */
+export function suggestCategoryFor(store: Store, merchant: string, text: string, kind: 'expense' | 'income'): string | null {
+  return suggestCategoryDetail(store, merchant, kind, text)?.categoryId ?? null;
 }
 
 /**
@@ -191,13 +187,11 @@ export function movementClassifier(store: Store, accountId: string): (direction:
   const account = store.read.select().from(accounts).where(eq(accounts.id, accountId)).get();
   if (!account) throw new Error('Pick an account.');
   const accs = listAccounts(store);
-  const catKind = new Map(listCategories(store).map((c) => [c.id, c.kind]));
   const cashAccount = accs.find((a) => a.type === 'cash' && a.id !== accountId);
   const cards = accs.filter((a) => a.type === 'credit_card' && a.id !== accountId);
   const banks = accs.filter((a) => a.type === 'bank' && a.id !== accountId);
   const isCard = account.type === 'credit_card';
 
-  const categoryFor = (merchant: string, text: string, kind: 'expense' | 'income') => suggestCategoryFor(store, merchant, text, kind, catKind);
   const named = <T extends { name: string }>(list: T[], text: string): T | undefined =>
     list.find((a) => text.toLowerCase().includes(a.name.split(' ')[0].toLowerCase()));
 
@@ -206,15 +200,16 @@ export function movementClassifier(store: Store, accountId: string): (direction:
     const cardBill = hints.cardBill ?? isCardBillPayment(text);
     const cardPaymentReceived = hints.cardPaymentReceived ?? isCardPaymentReceived(text);
     const match = hints.matchText ?? text;
-    if (direction === 'debit' && atm && cashAccount) return { kind: 'transfer', categoryId: null, counterAccountId: cashAccount.id };
+    if (direction === 'debit' && atm && cashAccount) return { kind: 'transfer', categoryId: null, categorySure: false, counterAccountId: cashAccount.id };
     if (direction === 'debit' && !isCard && cardBill && cards.length) {
-      return { kind: 'transfer', categoryId: null, counterAccountId: (named(cards, match) ?? cards[0]).id };
+      return { kind: 'transfer', categoryId: null, categorySure: false, counterAccountId: (named(cards, match) ?? cards[0]).id };
     }
     if (direction === 'credit' && isCard && cardPaymentReceived && banks.length) {
-      return { kind: 'transfer', categoryId: null, counterAccountId: (named(banks, match) ?? banks[0]).id };
+      return { kind: 'transfer', categoryId: null, categorySure: false, counterAccountId: (named(banks, match) ?? banks[0]).id };
     }
     const kind = direction === 'debit' ? 'expense' : 'income';
-    return { kind, categoryId: categoryFor(merchant, text, kind), counterAccountId: null };
+    const s = suggestCategoryDetail(store, merchant, kind, text);
+    return { kind, categoryId: s?.categoryId ?? null, categorySure: !!s?.sure, counterAccountId: null };
   };
 }
 
@@ -294,7 +289,8 @@ export function prepareImport(store: Store, accountId: string, rows: StatementRo
     seen.set(base, n + 1);
     const id = `imp-${hash(`${base}|${n}`, 24)}`;
     const merchant = merchantFromNarration(row.description);
-    return { id, row, merchant, ...classify(row.direction, merchant, row.description), status: 'new', include: true };
+    const movement = classify(row.direction, merchant, row.description);
+    return { id, row, merchant, ...movement, suggestedCategoryId: movement.categoryId, status: 'new', include: true };
   });
 
   // Rows imported before (even if deleted since: a deleted row stays deleted).
@@ -332,6 +328,7 @@ export function commitImport(
   if (!account) throw new Error('Pick an account to import into.');
   const now = new Date().toISOString();
   let imported = 0;
+  const corrections: Correction[] = [];
   store.batch(() => {
     for (const item of opts.items) {
       if (!item.include || item.status === 'imported') continue;
@@ -355,7 +352,11 @@ export function commitImport(
         createdAt: now,
       });
       imported += 1;
+      if (kind !== 'transfer') {
+        corrections.push({ merchant: item.merchant, kind, categoryId: item.categoryId, suggestedCategoryId: item.suggestedCategoryId, accountId: opts.accountId });
+      }
     }
+    learnFromCorrections(store, corrections);
     saveLayout(store, { name: opts.name.trim() || 'Bank statement', signature: opts.opened.signature, layout: opts.layout });
     store.setDevice(`${ACCOUNT_PREFIX}${hash(opts.opened.signature)}`, opts.accountId);
   });

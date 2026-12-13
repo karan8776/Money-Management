@@ -18,12 +18,14 @@
 src/
   app/        screens (Expo Router). (tabs)/ = Home, Activity, Budgets, More
   domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation,
+              categorization (payee keys, history vote, naive Bayes over payee words, rules),
               loans (EMI, amortization, prepayment, avalanche/snowball), calculators, health score, insurance premiums,
               spending patterns (weekends, merchants, lifestyle creep, subscriptions), the month in review, the
               cash-flow forecast, and income tax (old vs new regime) with per-year rules in tax-rules.ts
   db/         schema, Store (the single write path), client (opens the encrypted DB)
   repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts,
-              insurance, health score, insights feed, cash-flow forecast, tax helper, statement import, add from SMS
+              insurance, health score, insights feed, cash-flow forecast, tax helper, statement import, add from SMS,
+              category rules and suggestions
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing;
@@ -67,6 +69,13 @@ have `tax_saver` (ELSS, tax-saver FD, NSC, SSY count towards 80C; PPF, EPF and N
 
 The account an SMS's digits belong to is the family setting `smsAccount:<hash of bank and last digits>` (the account id);
 for a private account it is kept in `device_kv` under the same key instead, so it never syncs.
+
+Category rules are family settings with the id `catRule:<hash of kind, type and match>`, one row per rule, holding
+`{ type: 'merchant' | 'keyword', match, kind, categoryId, label, learned }`; a rule made from a private account's
+transaction is kept in `device_kv` under the same key instead. Payee rules match on the payee key (`merchantKey` in
+`domain/categorizer.ts`: its meaningful words), keyword rules on word starts in the payee and SMS/narration text.
+Suggestions come from `repos/categorize.ts`, which builds the history model and classifier once per data change
+(`Store.version`) and reuses it until the next write.
 
 Subscription decisions ("still using" / "cancelled") are family settings with the id `subReview-<service key>`, one
 row per service, so the two phones can decide on different services without overwriting each other.

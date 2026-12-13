@@ -1,11 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, HelperText, IconButton, SegmentedButtons, Text, TextInput, useTheme } from 'react-native-paper';
+import { Button, Checkbox, Chip, Dialog, HelperText, IconButton, Portal, SegmentedButtons, Text, TextInput, useTheme } from 'react-native-paper';
 
 import type { TxKind } from '@/db/schema';
 import { addDays, formatDayHeading, today } from '@/domain/dates';
 import { paiseToInput, parseRupeesToPaise } from '@/domain/money';
+import { acceptCorrection, correctionOffer, type CorrectionOffer } from '@/repos/categorize';
 import { DEVICE, listAccounts, listCategories, listMembers } from '@/repos/setup';
 import {
   addTransaction,
@@ -51,6 +52,10 @@ export default function AddTransaction() {
   const [showAllCats, setShowAllCats] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState(0);
+  // After a category is changed on an existing transaction: offer a rule for the payee and to change its other transactions.
+  const [offer, setOffer] = useState<CorrectionOffer | null>(null);
+  const [offerRule, setOfferRule] = useState(true);
+  const [offerOthers, setOfferOthers] = useState(true);
 
   const catKind = kind === 'income' ? 'income' : 'expense';
   const categories = useMemo(() => listCategories(store, catKind), [store, catKind]);
@@ -64,10 +69,10 @@ export default function AddTransaction() {
   const visibleCats = showAllCats ? ordered : ordered.slice(0, 8);
   const suggestions = useMemo(() => merchantSuggestions(store, merchant), [store, merchant]);
 
-  function onMerchant(m: string) {
+  function onMerchant(m: string, forKind: TxKind = kind) {
     setMerchant(m);
-    if (!categoryTouched) {
-      const s = suggestCategory(store, m);
+    if (!categoryTouched && forKind !== 'transfer') {
+      const s = suggestCategory(store, m, forKind === 'income' ? 'income' : 'expense');
       if (s) setCategoryId(s);
     }
   }
@@ -89,8 +94,18 @@ export default function AddTransaction() {
         note,
         isShared,
       };
-      if (editing) updateTransaction(store, editing.id, input);
-      else addTransaction(store, input);
+      if (editing) {
+        updateTransaction(store, editing.id, input);
+        if (input.categoryId && input.categoryId !== editing.categoryId) {
+          const o = correctionOffer(store, { id: editing.id, merchant: input.merchant.trim(), kind, categoryId: input.categoryId, note: input.note });
+          if (o) {
+            setOfferRule(o.offerRule);
+            setOfferOthers(o.others.length > 0 && !!o.othersCategoryId);
+            setOffer(o);
+            return;
+          }
+        }
+      } else addTransaction(store, input);
       if (addAnother) {
         setAmount('');
         setMerchant('');
@@ -116,6 +131,7 @@ export default function AddTransaction() {
             setKind(v as TxKind);
             setCategoryId(null);
             setCategoryTouched(false);
+            if (merchant) onMerchant(merchant, v as TxKind);
           }}
           buttons={[
             { value: 'expense', label: 'Expense', icon: 'arrow-up' },
@@ -322,7 +338,73 @@ export default function AddTransaction() {
           </View>
         ) : null}
       </ScrollView>
+      <CorrectionDialog
+        offer={offer}
+        rule={offerRule}
+        others={offerOthers}
+        onRule={setOfferRule}
+        onOthers={setOfferOthers}
+        onDone={(apply) => {
+          if (apply && offer) acceptCorrection(store, offer, { rule: offerRule, others: offerOthers, accountId });
+          setOffer(null);
+          goBack();
+        }}
+      />
     </KeyboardAvoidingView>
+  );
+}
+
+function CorrectionDialog(props: {
+  offer: CorrectionOffer | null;
+  rule: boolean;
+  others: boolean;
+  onRule: (v: boolean) => void;
+  onOthers: (v: boolean) => void;
+  onDone: (apply: boolean) => void;
+}) {
+  const store = useStore();
+  const theme = useTheme();
+  const { offer } = props;
+  const names = useMemo(() => new Map(listCategories(store).map((c) => [c.id, c.name])), [store]);
+  if (!offer) return null;
+  const to = names.get(offer.categoryId) ?? 'this category';
+  const n = offer.others.length;
+  const from = offer.othersCategoryId ? names.get(offer.othersCategoryId) : null;
+  return (
+    <Portal>
+      <Dialog visible onDismiss={() => props.onDone(false)} style={{ maxWidth: 520, alignSelf: 'center', width: '92%' }}>
+        <Dialog.Title>{`${offer.merchant} → ${to}`}</Dialog.Title>
+        <Dialog.Content style={{ paddingHorizontal: 8 }}>
+          {offer.offerRule ? (
+            <Checkbox.Item
+              label={`Use ${to} for ${offer.merchant} from now on`}
+              status={props.rule ? 'checked' : 'unchecked'}
+              onPress={() => props.onRule(!props.rule)}
+              position="leading"
+              labelStyle={{ textAlign: 'left' }}
+            />
+          ) : null}
+          {n ? (
+            <Checkbox.Item
+              label={`Also change ${n} other ${offer.merchant} ${n === 1 ? 'transaction' : 'transactions'}${from ? ` from ${from}` : offer.others.every((o) => !o.categoryId) ? ' without a category' : ''}`}
+              status={props.others ? 'checked' : 'unchecked'}
+              onPress={() => props.onOthers(!props.others)}
+              position="leading"
+              labelStyle={{ textAlign: 'left' }}
+            />
+          ) : null}
+          <Text variant="bodySmall" style={[muted(theme), { paddingHorizontal: 16, marginTop: 4 }]}>
+            Rules are listed under More → Category rules, where you can change or remove them.
+          </Text>
+        </Dialog.Content>
+        <Dialog.Actions>
+          <Button onPress={() => props.onDone(false)}>Just this one</Button>
+          <Button mode="contained" disabled={!props.rule && !props.others} onPress={() => props.onDone(true)}>
+            Apply
+          </Button>
+        </Dialog.Actions>
+      </Dialog>
+    </Portal>
   );
 }
 

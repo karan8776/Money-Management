@@ -8,7 +8,8 @@ import { parseBankMessage, splitMessages, type BankMessage, type Instrument, typ
 import { toHex, utf8Encode } from '@/lib/bytes';
 
 import { DEVICE, listAccounts } from './setup';
-import { existingTransactionIds, findAlreadyEntered, movementClassifier, suggestCategoryFor, type AlreadyEntered } from './statement-import';
+import { learnFromCorrections, suggestCategoryDetail, type Correction } from './categorize';
+import { existingTransactionIds, findAlreadyEntered, movementClassifier, type AlreadyEntered } from './statement-import';
 
 /**
  * "Add from text": bank / UPI / card messages pasted (or sent to the app by a link)
@@ -36,6 +37,10 @@ export interface CaptureItem {
   merchant: string;
   kind: TxKind;
   categoryId: string | null;
+  /** The category the app suggested; a different one chosen in the review becomes a rule for the payee. */
+  suggestedCategoryId: string | null;
+  /** The suggested category is certain enough to add without a review. */
+  categorySure: boolean;
   /** The other account of a transfer (cash withdrawn into, card paid...). */
   counterAccountId: string | null;
   /** new; added = this message was added before; duplicate = looks like a transaction already entered. */
@@ -148,8 +153,9 @@ export function previewMessages(store: Store, inputs: MessageInput[], on: ISODat
     const movement = accountId
       ? classify(store, m, merchant, accountId)
       : (() => {
-          const kind: TxKind = m.direction === 'debit' ? 'expense' : 'income';
-          return { kind, categoryId: suggestCategoryFor(store, merchant, m.detail, kind), counterAccountId: null };
+          const kind = m.direction === 'debit' ? 'expense' : 'income';
+          const s = suggestCategoryDetail(store, merchant, kind, m.detail);
+          return { kind: kind as TxKind, categoryId: s?.categoryId ?? null, categorySure: !!s?.sure, counterAccountId: null };
         })();
     items.push({
       id: `sms-${hash(`${base}|${n}`, 24)}`,
@@ -160,6 +166,7 @@ export function previewMessages(store: Store, inputs: MessageInput[], on: ISODat
       accountSure: sure,
       merchant,
       ...movement,
+      suggestedCategoryId: movement.categoryId,
       status: 'new',
       include: true,
     });
@@ -169,8 +176,9 @@ export function previewMessages(store: Store, inputs: MessageInput[], on: ISODat
 
 /**
  * Sure enough to add without a review: every part of the message was read, its account
- * was chosen for these digits before (or is named with them), it has a category (or the
- * other account of a transfer), and it isn't a transaction already entered.
+ * was chosen for these digits before (or is named with them), it has a category that is
+ * certain (a rule, a clear history, a well-known merchant; not a guess from similar payees)
+ * or the other account of a transfer, and it isn't a transaction already entered.
  */
 export function isSure(item: CaptureItem): boolean {
   return (
@@ -178,7 +186,7 @@ export function isSure(item: CaptureItem): boolean {
     !!item.accountId &&
     item.accountSure &&
     item.message.confidence === 'high' &&
-    (item.kind === 'transfer' ? !!item.counterAccountId : !!item.categoryId)
+    (item.kind === 'transfer' ? !!item.counterAccountId : !!item.categoryId && item.categorySure)
   );
 }
 
@@ -188,7 +196,7 @@ export function withAccount(store: Store, items: CaptureItem[], id: string, acco
     if (i.id !== id) return i;
     const movement = classify(store, i.message, i.merchant, accountId);
     const categoryId = i.kind !== 'transfer' && movement.kind === i.kind && i.categoryId ? i.categoryId : movement.categoryId;
-    return { ...i, ...movement, categoryId, accountId, accountSure: true, status: 'new' as const, duplicateOf: undefined, include: true };
+    return { ...i, ...movement, suggestedCategoryId: movement.categoryId, categoryId, accountId, accountSure: true, status: 'new' as const, duplicateOf: undefined, include: true };
   });
   return checkDuplicates(store, next);
 }
@@ -237,6 +245,7 @@ export function saveCaptured(store: Store, items: CaptureItem[]): number {
   const me = store.getDevice(DEVICE.meMemberId);
   const now = new Date().toISOString();
   let saved = 0;
+  const corrections: Correction[] = [];
   store.batch(() => {
     for (const item of items) {
       if (!item.include || item.status === 'added' || !item.accountId) continue;
@@ -261,6 +270,9 @@ export function saveCaptured(store: Store, items: CaptureItem[]): number {
         createdAt: now,
       });
       saved += 1;
+      if (kind !== 'transfer') {
+        corrections.push({ merchant: item.merchant, kind, categoryId: item.categoryId, suggestedCategoryId: item.suggestedCategoryId, accountId: account.id });
+      }
       if (item.message.last4) {
         // A private account's digits stay on this phone; a shared one's are synced so the partner's phone knows too.
         const key = digitsKey(item.message);
@@ -271,6 +283,7 @@ export function saveCaptured(store: Store, items: CaptureItem[]): number {
         }
       }
     }
+    learnFromCorrections(store, corrections);
   });
   return saved;
 }
