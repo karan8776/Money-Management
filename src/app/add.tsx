@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Chip, HelperText, IconButton, SegmentedButtons, Text, TextInput, useTheme } from 'react-native-paper';
@@ -144,6 +144,11 @@ export default function AddTransaction() {
           <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center' }]}>
             Saved {savedCount}. Add the next one.
           </Text>
+        ) : null}
+        {!editing && !amount ? (
+          <Button compact icon="message-text-outline" onPress={() => router.replace('/import/text')} style={{ alignSelf: 'center' }}>
+            Paste a bank SMS instead
+          </Button>
         ) : null}
 
         {kind !== 'transfer' ? (

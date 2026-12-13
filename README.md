@@ -17,6 +17,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   records, what's still worth investing before 31 March, and tax still to pay against TDS.
 - **Insights feed.** A month-in-review with three things to do, weekend vs weekday spending, the shops that take the
   most, raises that get spent (lifestyle creep), and subscriptions to keep or cancel.
+- **Add from SMS.** Paste bank, card or UPI messages and they become transactions after a quick check: amount, payee,
+  account (from its last digits), category and date filled in, OTPs and offers skipped, duplicates caught.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.
 
 See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the feature list and plan, and

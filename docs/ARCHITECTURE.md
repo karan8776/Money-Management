@@ -23,10 +23,11 @@ src/
               cash-flow forecast, and income tax (old vs new regime) with per-year rules in tax-rules.ts
   db/         schema, Store (the single write path), client (opens the encrypted DB)
   repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts,
-              insurance, health score, insights feed, cash-flow forecast, tax helper
+              insurance, health score, insights feed, cash-flow forecast, tax helper, statement import, add from SMS
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
-  import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing
+  import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing;
+              bank / card / UPI SMS parsing (sms.ts)
   platform/   device glue: secure storage, files/share sheet, reminders, lock, startup tasks
   ui/         theme, shared components, charts, React hooks (useQuery, useStore)
   seed/       default Indian categories and account types
@@ -61,6 +62,9 @@ Tax details are family settings with the id `tax-<year>-<member>` (one per perso
 `tax-2026-<id>` for 2026-27); `taxFamilyPayer` is the member who claims joint and family items. Investment accounts
 have `tax_saver` (ELSS, tax-saver FD, NSC, SSY count towards 80C; PPF, EPF and NPS always count).
 
+The account an SMS's digits belong to is the family setting `smsAccount:<hash of bank and last digits>` (the account id);
+for a private account it is kept in `device_kv` under the same key instead, so it never syncs.
+
 Subscription decisions ("still using" / "cancelled") are family settings with the id `subReview-<service key>`, one
 row per service, so the two phones can decide on different services without overwriting each other.
 
@@ -86,6 +90,7 @@ Phone-only tables:
    - budgets `budget-<category>`
    - auto-posted recurring items `rec-<rule>-<date>`
    - imported statement rows `imp-<hash of account, date, amount, direction, reference or narration, n-th occurrence>`
+   - transactions added from SMS `sms-<hash of bank, last digits, date, amount, direction, reference or message, n-th occurrence>`
    - valuations `val-<account>-<date>`, month-end surplus assignments `gc-<goal>-<period start>`
    - recurring EMIs into a loan `rec-<rule>-<date>` (principal) and `rec-<rule>-<date>-i` (interest)
 
@@ -115,13 +120,17 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 194 unit tests.
+- `npm test`: 227 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
   - Envelope round-trip, wrong passphrase, tampering.
   - Join, sync both ways and restore through the real file format; CSV round-trip and duplicate skipping.
   - Statement import: `.xls` (including a 600-row file with continued shared strings), `.xlsx`, HTML and CSV fixtures; Indian date/amount formats; narration → merchant; duplicate and re-import detection; balance reconciliation.
+  - Bank SMS: HDFC, ICICI, SBI, Axis and Kotak debits, credits, card spends, ATM cash, salary by NEFT, refunds and card bill
+    payments; OTPs, offers, failed payments, requests, reminders and statements skipped; several messages in one paste.
+    Accounts from remembered digits (private ones kept on the phone), duplicates of manual entries, the same message twice,
+    and a card bill sent as two messages kept as one transfer.
   - Recurring posting that is idempotent across runs.
   - XIRR (lump sum, monthly SIP, loss, too-short history); goal inflation, needed SIP, status and surplus split; asset
     allocation hints.

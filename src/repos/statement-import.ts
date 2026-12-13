@@ -13,6 +13,7 @@ import {
   headerSignature,
   merchantFromNarration,
   referenceFromNarration,
+  type Direction,
   type ParsedStatement,
   type StatementLayout,
   type StatementRow,
@@ -150,24 +151,139 @@ export interface ImportItem {
   include: boolean;
 }
 
-/** Builds the review list for rows going into `accountId`: ids, suggestions and duplicate checks. */
-export function prepareImport(store: Store, accountId: string, rows: StatementRow[]): ImportItem[] {
+export interface MovementHints {
+  /** Cash taken out at an ATM. */
+  atm?: boolean;
+  /** Money out of an account paying a credit card bill. */
+  cardBill?: boolean;
+  /** A credit card's bill being paid (money into the card). */
+  cardPaymentReceived?: boolean;
+  /** Text searched for the name of the card or account on the other side (defaults to the text). */
+  matchText?: string;
+}
+
+export interface Movement {
+  kind: TxKind;
+  categoryId: string | null;
+  counterAccountId: string | null;
+}
+
+/** A category for a payee: the one you used for it before, else a common Indian merchant's. */
+export function suggestCategoryFor(
+  store: Store,
+  merchant: string,
+  text: string,
+  kind: 'expense' | 'income',
+  catKind: Map<string, string> = new Map(listCategories(store).map((c) => [c.id, c.kind])),
+): string | null {
+  const learned = suggestCategory(store, merchant);
+  if (learned && catKind.get(learned) === kind) return learned;
+  const key = categoryKeyFor(`${merchant} ${text}`, kind);
+  return key && catKind.get(`cat-${key}`) === kind ? `cat-${key}` : null;
+}
+
+/**
+ * Suggests the kind, category and other account for money moving in or out of `accountId`:
+ * ATM cash and card bills become transfers, categories come from your own history first,
+ * then from common Indian merchants. Hints not given are read from the text.
+ */
+export function movementClassifier(store: Store, accountId: string): (direction: Direction, merchant: string, text: string, hints?: MovementHints) => Movement {
   const account = store.read.select().from(accounts).where(eq(accounts.id, accountId)).get();
-  if (!account) throw new Error('Pick an account to import into.');
+  if (!account) throw new Error('Pick an account.');
   const accs = listAccounts(store);
-  const cats = listCategories(store);
-  const catKind = new Map(cats.map((c) => [c.id, c.kind]));
+  const catKind = new Map(listCategories(store).map((c) => [c.id, c.kind]));
   const cashAccount = accs.find((a) => a.type === 'cash' && a.id !== accountId);
   const cards = accs.filter((a) => a.type === 'credit_card' && a.id !== accountId);
   const banks = accs.filter((a) => a.type === 'bank' && a.id !== accountId);
   const isCard = account.type === 'credit_card';
 
-  const categoryFor = (merchant: string, text: string, kind: 'expense' | 'income'): string | null => {
-    const learned = suggestCategory(store, merchant);
-    if (learned && catKind.get(learned) === kind) return learned;
-    const key = categoryKeyFor(`${merchant} ${text}`, kind);
-    return key && catKind.get(`cat-${key}`) === kind ? `cat-${key}` : null;
+  const categoryFor = (merchant: string, text: string, kind: 'expense' | 'income') => suggestCategoryFor(store, merchant, text, kind, catKind);
+  const named = <T extends { name: string }>(list: T[], text: string): T | undefined =>
+    list.find((a) => text.toLowerCase().includes(a.name.split(' ')[0].toLowerCase()));
+
+  return (direction, merchant, text, hints = {}) => {
+    const atm = hints.atm ?? isAtmWithdrawal(text);
+    const cardBill = hints.cardBill ?? isCardBillPayment(text);
+    const cardPaymentReceived = hints.cardPaymentReceived ?? isCardPaymentReceived(text);
+    const match = hints.matchText ?? text;
+    if (direction === 'debit' && atm && cashAccount) return { kind: 'transfer', categoryId: null, counterAccountId: cashAccount.id };
+    if (direction === 'debit' && !isCard && cardBill && cards.length) {
+      return { kind: 'transfer', categoryId: null, counterAccountId: (named(cards, match) ?? cards[0]).id };
+    }
+    if (direction === 'credit' && isCard && cardPaymentReceived && banks.length) {
+      return { kind: 'transfer', categoryId: null, counterAccountId: (named(banks, match) ?? banks[0]).id };
+    }
+    const kind = direction === 'debit' ? 'expense' : 'income';
+    return { kind, categoryId: categoryFor(merchant, text, kind), counterAccountId: null };
   };
+}
+
+/** Which of these transaction ids exist already (deleted ones included: a deleted row stays deleted). */
+export function existingTransactionIds(store: Store, ids: string[]): Set<string> {
+  const found = new Set<string>();
+  for (let i = 0; i < ids.length; i += 500) {
+    for (const r of store.read.select({ id: transactions.id }).from(transactions).where(inArray(transactions.id, ids.slice(i, i + 500))).all()) {
+      found.add(r.id);
+    }
+  }
+  return found;
+}
+
+export interface AlreadyEntered {
+  date: ISODate;
+  merchant: string | null;
+  source: string;
+}
+
+/**
+ * Transactions already entered by hand, by SMS, by a statement or by a recurring rule that look like these
+ * movements: same account, amount and direction, within 3 days, each existing transaction matched once.
+ * Returns the match for each movement's id.
+ */
+export function findAlreadyEntered(
+  store: Store,
+  accountId: string,
+  movements: { id: string; date: ISODate; amount: number; direction: Direction }[],
+): Map<string, AlreadyEntered> {
+  const out = new Map<string, AlreadyEntered>();
+  if (!movements.length) return out;
+  const dates = movements.map((m) => m.date).sort();
+  const own = new Set(movements.map((m) => m.id));
+  const candidates = store.read
+    .select()
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.deleted, false),
+        gte(transactions.date, addDays(dates[0], -3)),
+        lte(transactions.date, addDays(dates[dates.length - 1], 3)),
+        or(eq(transactions.accountId, accountId), eq(transactions.toAccountId, accountId)),
+      ),
+    )
+    .all()
+    .filter((t) => !own.has(t.id));
+  const used = new Set<string>();
+  for (const mv of movements) {
+    const outflow = mv.direction === 'debit';
+    const match = candidates
+      .filter((t) => {
+        if (used.has(t.id) || t.amount !== mv.amount) return false;
+        if (Math.abs(daysBetween(t.date, mv.date)) > 3) return false;
+        if (t.kind === 'transfer') return outflow ? t.accountId === accountId : t.toAccountId === accountId;
+        return t.accountId === accountId && t.kind === (outflow ? 'expense' : 'income');
+      })
+      .sort((a, b) => Math.abs(daysBetween(a.date, mv.date)) - Math.abs(daysBetween(b.date, mv.date)))[0];
+    if (match) {
+      used.add(match.id);
+      out.set(mv.id, { date: match.date, merchant: match.merchant, source: match.source });
+    }
+  }
+  return out;
+}
+
+/** Builds the review list for rows going into `accountId`: ids, suggestions and duplicate checks. */
+export function prepareImport(store: Store, accountId: string, rows: StatementRow[]): ImportItem[] {
+  const classify = movementClassifier(store, accountId);
 
   // Deterministic ids: same account + date + amount + direction + reference (or narration), numbered within the file.
   const seen = new Map<string, number>();
@@ -177,72 +293,26 @@ export function prepareImport(store: Store, accountId: string, rows: StatementRo
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     const id = `imp-${hash(`${base}|${n}`, 24)}`;
-
-    const text = row.description;
-    const merchant = merchantFromNarration(text);
-    let kind: TxKind = row.direction === 'debit' ? 'expense' : 'income';
-    let counterAccountId: string | null = null;
-    if (row.direction === 'debit' && isAtmWithdrawal(text) && cashAccount) {
-      kind = 'transfer';
-      counterAccountId = cashAccount.id;
-    } else if (row.direction === 'debit' && !isCard && isCardBillPayment(text) && cards.length) {
-      kind = 'transfer';
-      counterAccountId = (cards.find((c) => text.toLowerCase().includes(c.name.split(' ')[0].toLowerCase())) ?? cards[0]).id;
-    } else if (row.direction === 'credit' && isCard && isCardPaymentReceived(text) && banks.length) {
-      kind = 'transfer';
-      counterAccountId = banks[0].id;
-    }
-    const categoryId = kind === 'transfer' ? null : categoryFor(merchant, text, kind);
-    return { id, row, merchant, kind, categoryId, counterAccountId, status: 'new', include: true };
+    const merchant = merchantFromNarration(row.description);
+    return { id, row, merchant, ...classify(row.direction, merchant, row.description), status: 'new', include: true };
   });
 
   // Rows imported before (even if deleted since: a deleted row stays deleted).
-  const ids = items.map((i) => i.id);
-  const existingIds = new Set<string>();
-  for (let i = 0; i < ids.length; i += 500) {
-    for (const r of store.read.select({ id: transactions.id }).from(transactions).where(inArray(transactions.id, ids.slice(i, i + 500))).all()) {
-      existingIds.add(r.id);
-    }
-  }
+  const existingIds = existingTransactionIds(store, items.map((i) => i.id));
   for (const item of items) {
     if (existingIds.has(item.id)) Object.assign(item, { status: 'imported', include: false });
   }
 
   // Transactions already entered by hand, by SMS or by a recurring rule: same account, amount and direction, within 3 days.
   const fresh = items.filter((i) => i.status === 'new');
-  if (fresh.length) {
-    const from = addDays(fresh[0].row.date, -3);
-    const to = addDays(fresh[fresh.length - 1].row.date, 3);
-    const idSet = new Set(ids);
-    const candidates = store.read
-      .select()
-      .from(transactions)
-      .where(
-        and(
-          eq(transactions.deleted, false),
-          gte(transactions.date, from),
-          lte(transactions.date, to),
-          or(eq(transactions.accountId, accountId), eq(transactions.toAccountId, accountId)),
-        ),
-      )
-      .all()
-      .filter((t) => !idSet.has(t.id));
-    const used = new Set<string>();
-    for (const item of fresh) {
-      const outflow = item.row.direction === 'debit';
-      const match = candidates
-        .filter((t) => {
-          if (used.has(t.id) || t.amount !== item.row.amount) return false;
-          if (Math.abs(daysBetween(t.date, item.row.date)) > 3) return false;
-          if (t.kind === 'transfer') return outflow ? t.accountId === accountId : t.toAccountId === accountId;
-          return t.accountId === accountId && t.kind === (outflow ? 'expense' : 'income');
-        })
-        .sort((a, b) => Math.abs(daysBetween(a.date, item.row.date)) - Math.abs(daysBetween(b.date, item.row.date)))[0];
-      if (match) {
-        used.add(match.id);
-        Object.assign(item, { status: 'duplicate', include: false, duplicateOf: { date: match.date, merchant: match.merchant, source: match.source } });
-      }
-    }
+  const matches = findAlreadyEntered(
+    store,
+    accountId,
+    fresh.map((i) => ({ id: i.id, date: i.row.date, amount: i.row.amount, direction: i.row.direction })),
+  );
+  for (const item of fresh) {
+    const match = matches.get(item.id);
+    if (match) Object.assign(item, { status: 'duplicate', include: false, duplicateOf: match });
   }
   return items;
 }

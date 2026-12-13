@@ -113,10 +113,28 @@ Offline has four weaknesses. Here is how the app handles each:
 
 ## Phase 2 — Automation (Android)
 
-- **Bank / UPI / card SMS auto-capture**:
-  - A small Kotlin Expo module listens for new SMS and does a one-time scan of the last 6 months.
-  - Parsers for HDFC, ICICI, SBI, Axis, Kotak, IDFC and other major banks, plus a generic "debited/credited … Rs … to VPA" fallback.
-  - Duplicates removed by UPI reference / bank ref no.
+- **Add from SMS** ✅ (built; More → Add from SMS, or "Paste a bank SMS instead" on Add):
+  - Paste one or many bank, card or UPI messages (a blank line between them). Each becomes a transaction to review; nothing
+    is added until you confirm.
+  - Reads the amount, money in or out, date, payee (from "To SWIGGY", "at AMAZON", "; SWIGGY credited", a UPI id, or a
+    narration like `UPI/P2M/…/SWIGGY` or `NEFT Cr-…-ACME TECHNOLOGIES-SALARY`), the account or card's last digits, the
+    UPI/IMPS reference and the balance after it. Tested on HDFC, ICICI, SBI, Axis and Kotak formats, with or without "Rs".
+  - **Skips** OTPs, offers, failed or declined payments, collect requests, "will be debited" notices, bill and EMI reminders
+    and card statements, and says why. A real debit that warns "never share your OTP" is kept, and so is a reversal of a
+    failed payment.
+  - **Account from the digits**: the account chosen for "HDFC ··1234" is remembered (and synced; a private account's stays
+    on this phone). Until then the app uses an account with those digits in its name, or the only account of that bank and
+    type, and marks it "guessed".
+  - Category from your own history, then from common merchants. ATM cash becomes a transfer to Cash, a card bill paid from
+    the bank a transfer to the card; when the bank's "debited" and the card's "payment received" are pasted together, only
+    one transfer is kept.
+  - **Duplicates**: the same message added again is recognized (id from its content, on either phone); a transaction
+    already entered by hand, by a recurring rule or from a statement (same account and amount, within 3 days) is unticked.
+    A statement imported later recognizes SMS entries the same way.
+  - **Open with a link**: `familymoney://import/text?text=<message>` opens the review with the text filled in, so an
+    automation app (Android) or a Shortcut (iPhone) can pass messages on. You still confirm each one.
+- **Bank / UPI / card SMS auto-capture** (next):
+  - A small Kotlin Expo module listens for new SMS and does a one-time scan of the last 6 months, using the parser above.
   - A **"review detected transactions"** inbox; high-confidence items can be auto-accepted.
 - **Smarter categorization**: merchant/VPA → category rules created automatically from your corrections, plus a small on-device classifier (naive Bayes on merchant tokens).
 - **One-tap Wi-Fi sync**: pair once by QR code, then the phones exchange the same encrypted change sets directly over home Wi-Fi.
@@ -227,7 +245,7 @@ Offline has four weaknesses. Here is how the app handles each:
 
 ## Phase 4 — iPhone & intelligence
 
-- **iPhone app** from the same codebase. Putting it on an iPhone long-term needs the Apple Developer Program (~$99/yr; TestFlight). iOS cannot read SMS, so automation uses a Shortcuts automation ("message from bank contains *debited*") → the app's "Add from text" action.
+- **iPhone app** from the same codebase. Putting it on an iPhone long-term needs the Apple Developer Program (~$99/yr; TestFlight). iOS cannot read SMS, so automation uses a Shortcuts automation ("message from bank contains *debited*") that opens the "Add from SMS" link (built) with the message.
 - **Ask your money** in plain language ("How much on Swiggy in October?") using on-device models where the phone supports them (Gemini Nano on Android, Apple's on-device models on iOS). Answers are computed by the app's own database queries.
 - **Voice entry**: "Spent 450 on petrol".
 
