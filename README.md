@@ -9,6 +9,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   worth over time and asset allocation.
 - **Debt planner & calculators.** Payoff dates, EMIs split into interest and principal, prepayment savings, avalanche
   vs snowball; SIP, FD, RD, PPF, EMI, FIRE, retirement and inflation calculators.
+- **Financial health score.** One 0–100 score from savings rate, emergency fund, EMIs, insurance cover and investing,
+  with the next step to take; term and health policies with "is it enough?" and premium reminders.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.
 
 See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the feature list and plan, and

@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import type { Store } from '@/db/store';
 import { addDays, fromISODate, today } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
+import { upcomingPremiums } from '@/repos/insurance';
 import { upcomingMaturities } from '@/repos/networth';
 import { upcomingItems } from '@/repos/recurring';
 import { DEVICE } from '@/repos/setup';
@@ -77,6 +78,21 @@ export async function rescheduleReminders(store: Store): Promise<number> {
       content: {
         title: `${a.name} matures ${remindOn === date ? 'today' : `on ${date.slice(8)}/${date.slice(5, 7)}`}`,
         body: 'Decide where the money goes next: renew, a goal, or your next SIP.',
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
+    });
+    count += 1;
+  }
+  // Insurance premiums and renewals, a week ahead: a missed health renewal can lose years of waiting periods.
+  for (const { policy, date } of upcomingPremiums(store, today(), 30)) {
+    const remindOn = addDays(date, -7) > today() ? addDays(date, -7) : date;
+    const when = fromISODate(remindOn);
+    when.setHours(9, 0, 0, 0);
+    if (when.getTime() <= now) continue;
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `${policy.name}: premium due ${remindOn === date ? 'today' : `on ${date.slice(8)}/${date.slice(5, 7)}`}`,
+        body: policy.premium ? `${formatINR(policy.premium)}. Pay on time so the cover doesn't lapse.` : "Renew on time so the cover doesn't lapse.",
       },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
     });

@@ -48,6 +48,11 @@ export interface InsightInput {
   budgets: { name: string; status: BudgetStatus }[];
   /** Bank + cash + wallet balances, or null when unknown. */
   liquidBalance: Paise | null;
+  /**
+   * Monthly spending an emergency fund must cover (without money put into investments).
+   * Defaults to the average of `previous` expenses.
+   */
+  emergencyMonthlySpend?: Paise;
   uncategorizedCount: number;
   /** Expected yearly return used for "if you invested this" examples. */
   assumedReturnPct?: number;
@@ -165,9 +170,10 @@ export function generateInsights(input: InsightInput): Insight[] {
   }
 
   // 5. Emergency fund coverage.
-  if (input.liquidBalance !== null && avgExpense > 0) {
-    const months = input.liquidBalance / avgExpense;
-    const target = Math.round(avgExpense * 6);
+  const monthlyNeed = input.emergencyMonthlySpend ?? avgExpense;
+  if (input.liquidBalance !== null && monthlyNeed > 0) {
+    const months = input.liquidBalance / monthlyNeed;
+    const target = Math.round(monthlyNeed * 6);
     if (months < 3) {
       out.push({
         id: 'emergency-low',

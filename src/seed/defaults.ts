@@ -1,4 +1,4 @@
-import type { AccountType, AssetClass, CategoryGroup, CategoryKind, GoalKind, InvestKind, LoanKind } from '@/db/schema';
+import type { AccountType, AssetClass, CategoryGroup, CategoryKind, GoalKind, InvestKind, LoanKind, PolicyKind, PremiumFrequency } from '@/db/schema';
 
 export interface CategorySeed {
   key: string;
@@ -156,3 +156,56 @@ export function loanKindInfo(kind: LoanKind | null | undefined): LoanKindInfo {
 
 /** Credit cards in India charge about 3.5% a month on a balance carried over. */
 export const CARD_TYPICAL_PCT = 42;
+
+export interface PolicyKindInfo {
+  kind: PolicyKind;
+  label: string;
+  icon: string;
+  color: string;
+  /** What the cover field means for this kind. */
+  coverLabel: string;
+  hint: string;
+}
+
+export const POLICY_KINDS: PolicyKindInfo[] = [
+  {
+    kind: 'term',
+    label: 'Term life',
+    icon: 'shield-account-outline',
+    color: '#0F766E',
+    coverLabel: 'Sum assured',
+    hint: 'Pays the family if the insured person dies during the term. The cheapest way to replace an income: aim for 10–15× yearly income plus loans.',
+  },
+  {
+    kind: 'health',
+    label: 'Health',
+    icon: 'hospital-box-outline',
+    color: '#E11D48',
+    coverLabel: 'Sum insured',
+    hint: 'Hospital bills. A family floater of ₹10 lakh or more is a common starting point in cities; a super top-up raises it cheaply.',
+  },
+  {
+    kind: 'life',
+    label: 'Endowment / LIC / ULIP',
+    icon: 'account-heart-outline',
+    color: '#6366F1',
+    coverLabel: 'Sum assured',
+    hint: 'Insurance mixed with saving (money-back, endowment, ULIP). Its cover counts towards life cover, but it is usually small for the premium.',
+  },
+  { kind: 'accident', label: 'Personal accident', icon: 'bandage', color: '#D97706', coverLabel: 'Sum insured', hint: 'Pays on accidental death or disability.' },
+  { kind: 'vehicle', label: 'Vehicle', icon: 'car-outline', color: '#0284C7', coverLabel: 'IDV (optional)', hint: 'Car or two-wheeler insurance. Tracked for renewal reminders.' },
+  { kind: 'home', label: 'Home', icon: 'home-outline', color: '#059669', coverLabel: 'Sum insured (optional)', hint: 'Building and contents.' },
+  { kind: 'other', label: 'Other', icon: 'shield-outline', color: '#64748B', coverLabel: 'Cover', hint: '' },
+];
+
+export function policyKindInfo(kind: PolicyKind): PolicyKindInfo {
+  return POLICY_KINDS.find((k) => k.kind === kind) ?? POLICY_KINDS[POLICY_KINDS.length - 1];
+}
+
+export const PREMIUM_FREQUENCIES: { value: PremiumFrequency; label: string; per: string }[] = [
+  { value: 'monthly', label: 'Monthly', per: 'a month' },
+  { value: 'quarterly', label: 'Quarterly', per: 'a quarter' },
+  { value: 'half_yearly', label: 'Half-yearly', per: 'every 6 months' },
+  { value: 'yearly', label: 'Yearly', per: 'a year' },
+  { value: 'single', label: 'Single premium', per: 'once' },
+];

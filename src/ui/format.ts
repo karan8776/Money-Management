@@ -44,3 +44,8 @@ export function monthYear(iso: string): string {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Replaces rupee amounts inside a sentence ("₹1.2L", "₹45,000") for "hide amounts". */
+export function maskAmounts(text: string, hidden: boolean): string {
+  return hidden ? text.replace(/₹\s?[\d,]+(\.\d+)?\s?(Cr|L|K)?/g, '₹ ••••') : text;
+}

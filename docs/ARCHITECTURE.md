@@ -18,9 +18,10 @@
 src/
   app/        screens (Expo Router). (tabs)/ = Home, Activity, Budgets, More
   domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation,
-              loans (EMI, amortization, prepayment, avalanche/snowball), calculators
+              loans (EMI, amortization, prepayment, avalanche/snowball), calculators, health score, insurance premiums
   db/         schema, Store (the single write path), client (opens the encrypted DB)
-  repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts
+  repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts,
+              insurance, health score
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing
@@ -37,7 +38,7 @@ drizzle/      generated SQL migrations
 Money is stored as **integer paise**. Dates are local `YYYY-MM-DD` strings.
 
 Synced family tables (`members`, `accounts`, `categories`, `transactions`, `budgets`, `recurring_rules`,
-`family_settings`, `valuations`, `goals`, `goal_contributions`) all have `id`, `hlc` (latest change) and `deleted` (tombstone). Rows are never hard-deleted, so
+`family_settings`, `valuations`, `goals`, `goal_contributions`, `policies`) all have `id`, `hlc` (latest change) and `deleted` (tombstone). Rows are never hard-deleted, so
 deletions sync too.
 
 Investments are accounts of type `investment` (with `invest_kind`, `asset_class`, `start_date`, `maturity_date`,
@@ -49,6 +50,10 @@ Loans and cards keep their rate in `rate_bp` and their EMI / monthly payment in 
 and `loan_kind`. What is owed is the account balance. An EMI is stored as two rows: a transfer of the principal into
 the loan (id `<id>`) and an "EMI & loans" expense for the interest (id `<id>-i`), so the interest counts as spending and
 the balance falls by the principal only. Interest is a month's interest on what was owed on the payment date.
+
+Insurance policies live in `policies` (kind, cover, premium and frequency, a due date, end date, employer flag); the next
+premium is found by stepping from the stored due date. The family setting `insuranceChecked` records that the family has
+entered all its cover (or has none), so the health score can count missing cover as zero instead of unknown.
 
 Phone-only tables:
 - `crdt_fields`: the newest value and timestamp of every synced field.
@@ -101,7 +106,7 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 106 unit tests.
+- `npm test`: 130 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
@@ -117,6 +122,9 @@ carries exactly the same change sets.
     PPF, inflation, retirement corpus and FIRE against known figures.
   - EMIs split into interest and principal (manual, auto-posted and "Mark paid", idempotent), financial-year totals,
     correcting the outstanding, the debt summary (cards with and without a rate, EMI-to-income), loan details syncing.
+  - Health score thresholds per area, reweighting when an area is unknown, employer-only health cover, card balances;
+    its inputs from real data (investments counted as kept, redemptions, emergency-goal investments, this-month
+    fallback); next premium date by frequency; cover totals; policies syncing and deleting on the partner.
   - Goals and valuations syncing to a partner with private valuations kept home; full resend to an older app; changes
     for unknown tables kept.
 - `npm run typecheck`, `npm run lint`.
@@ -127,3 +135,5 @@ carries exactly the same change sets.
     update value, history), net worth trend and allocation, in light and dark mode.
   - debt planner (add loans and cards, avalanche/snowball, record an EMI, prepayment simulator) and every calculator,
     in light and dark mode.
+  - financial health before and after adding insurance (3 months imported by CSV), term and employer health policies,
+    the Home card and the More menu, in light and dark mode.

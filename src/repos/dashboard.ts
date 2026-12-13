@@ -4,6 +4,7 @@ import { type ISODate } from '@/domain/dates';
 import { generateInsights, type Insight } from '@/domain/insights';
 import { periodFor, recentPeriods, shiftPeriod, type Period } from '@/domain/period';
 
+import { healthInputs } from './health';
 import { upcomingItems, type UpcomingItem } from './recurring';
 import {
   accountBalances,
@@ -53,6 +54,8 @@ export function buildDashboard(store: Store, todayISO: ISODate, offset = 0): Das
   const budgets = budgetViews(store, period, refDay);
   const merchants = merchantTotals(store, period);
   const balances = accountBalances(store);
+  // The same emergency figures as the health score: cash plus emergency-goal investments, against spending without SIPs.
+  const { input: health, basis } = healthInputs(store, todayISO);
 
   const insights = generateInsights({
     today: offset ? period.end : todayISO,
@@ -65,7 +68,8 @@ export function buildDashboard(store: Store, todayISO: ISODate, offset = 0): Das
       .map((c) => ({ id: c.categoryId!, name: c.name, spent: c.total, history: history.get(c.categoryId!) ?? [] })),
     merchants,
     budgets: budgets.map((b) => ({ name: b.name, status: b.status })),
-    liquidBalance: liquidBalance(balances),
+    liquidBalance: health.emergencyCash ?? liquidBalance(balances),
+    emergencyMonthlySpend: basis === 'months' && health.spending > 0 ? Math.round(health.spending / health.months) : undefined,
     uncategorizedCount: uncategorizedCount(store, period),
     assumedReturnPct: store.getFamilySetting<number>(SETTINGS.assumedReturn, 12),
   });

@@ -140,6 +140,21 @@ Offline has four weaknesses. Here is how the app handles each:
   - Loan EMI with total interest and the yearly repayment schedule.
   - FIRE number (withdrawal rate 3–4%) and the age you reach it; retirement corpus with the monthly SIP needed; inflation (future cost and today's value). Spending and investments are prefilled from your own data unless amounts are hidden.
 
+## Phase 3 (part 3a) — Financial health & insurance ✅ (built)
+
+- **Financial health score** (More → Financial health, and a card on Home): one score out of 100, banded Excellent (80+), Good (60+), Needs work (40+) or At risk.
+  - Five areas, each scored 0–100 and weighted: **savings rate** 25% (full marks at 30%, 80 at 20%), **emergency fund** 20% (6 months of spending), **loans & EMIs** 20% (EMIs under 30% of income; a card balance carrying interest caps it at 60), **insurance** 20% (life cover 60%, health cover 40%), **investing** 15% (full marks at 20% of income).
+  - Uses the last 3 complete months (this month so far for a new family) and today's balances. Money put into investments (transfers into investment accounts, "Investments" spending) counts as kept, not spent; redemptions subtract.
+  - Emergency money is bank, cash and wallets plus investments linked to an emergency-fund goal. Home's emergency-fund insight now uses the same figures.
+  - An area without enough data is shown as "not scored" and the others are reweighted; at least two areas are needed for a score.
+  - Every area explains its figure and gives a next step; the biggest weighted gap is shown as "Your next step", with a link to the screen that fixes it (Budgets, Goals, Debt planner, Insurance, Investments). Amounts in the advice respect "hide amounts".
+- **Insurance** (More → Insurance):
+  - Policies: term, health, endowment / LIC / ULIP, personal accident, vehicle, home, other; insurer, who is covered, cover, premium and frequency, next due date, end date, employer group cover. Synced to the partner.
+  - Life cover (term + life) against **10× yearly income plus loans owed**; health cover against **₹5 lakh a person, ₹10 lakh at least**. Ended policies are listed apart.
+  - Warnings: all health cover from an employer (scored at most 60), endowment-type plans whose cover is under 10× the yearly premium, a member with no term cover.
+  - A reminder a week before each premium or renewal is due.
+  - "We don't have any insurance" lets the score count no cover instead of leaving insurance unscored.
+
 ## Phase 3 (part 3) — Insights & growth
 
 - **Insights feed**:
@@ -149,7 +164,7 @@ Offline has four weaknesses. Here is how the app handles each:
   - Unused subscriptions.
   - Month-in-review with three concrete actions.
 - **Cash-flow forecast**: expected month-end balance from recurring items and your average daily spend, plus a "safe to spend today" figure.
-- **Financial health score**: savings rate, emergency months, debt-to-income, insurance adequacy (term cover ~10–15× income, family health cover), investment rate.
+- **Financial health score** ✅ (built, see below).
 - **Tax helper**: 80C/80D tracker (ELSS, PPF, EPF, LIC, health insurance) and an old vs new regime comparison. Rules live in a per-financial-year data file so they can be updated.
 - Optional, **off by default**: refresh mutual fund NAVs from AMFI's public file (the only network call the app would ever make).
 

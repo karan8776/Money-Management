@@ -10,12 +10,15 @@ import { formatINR } from '@/domain/money';
 import { daysSinceBackup } from '@/platform/startup';
 import { buildDashboard } from '@/repos/dashboard';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
+import { healthReport } from '@/repos/health';
 import { DEVICE, listMembers, SETTINGS } from '@/repos/setup';
 import { accountIcon } from '@/seed/defaults';
 import { Donut, TrendBars } from '@/ui/charts';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { GoalRow } from '@/ui/goal-card';
+import { maskAmounts } from '@/ui/format';
+import { BAND_LABEL, ScoreRing, useHealthColor } from '@/ui/score-ring';
 
 export default function Home() {
   const theme = useTheme();
@@ -34,6 +37,8 @@ export default function Home() {
   const backupDays = useQuery(daysSinceBackup);
   const goals = useQuery((s) => goalViews(s, today()).filter((v) => v.plan.status !== 'achieved'));
   const surplus = useQuery((s) => lastMonthSurplus(s, today()));
+  const health = useQuery((s) => healthReport(s, today()));
+  const healthColor = useHealthColor();
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const overall = d.budgets.find((b) => b.budget.categoryId === null);
@@ -229,6 +234,29 @@ export default function Home() {
               ))}
             </Card>
           </>
+        ) : null}
+
+        {/* Financial health */}
+        {offset === 0 && health.score !== null ? (
+          <TouchableRipple onPress={() => router.push('/health')} style={{ borderRadius: 20 }} accessibilityLabel="Financial health score">
+            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <ScoreRing score={health.score} color={healthColor(health.band)} size={64} stroke={7} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="labelLarge" style={muted(theme)}>
+                  Financial health
+                </Text>
+                <Text variant="titleMedium" style={{ fontWeight: '700', color: healthColor(health.band) }}>
+                  {BAND_LABEL[health.band!]}
+                </Text>
+                {health.focus ? (
+                  <Text variant="bodySmall" style={muted(theme)} numberOfLines={2}>
+                    {maskAmounts(health.areas.find((a) => a.key === health.focus)!.action, hidden)}
+                  </Text>
+                ) : null}
+              </View>
+              <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
+            </Card>
+          </TouchableRipple>
         ) : null}
 
         {/* Goals */}

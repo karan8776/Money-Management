@@ -199,6 +199,31 @@ export const goalContributions = sqliteTable(
   (t) => [index('goal_contribution_goal_idx').on(t.goalId)],
 );
 
+export type PolicyKind = 'term' | 'health' | 'life' | 'accident' | 'vehicle' | 'home' | 'other';
+export type PremiumFrequency = 'monthly' | 'quarterly' | 'half_yearly' | 'yearly' | 'single';
+
+/** Insurance policies: what they cover, for whom, the premium and when it is next due. */
+export const policies = sqliteTable('policies', {
+  ...synced,
+  name: text('name').notNull(),
+  kind: text('kind').$type<PolicyKind>().notNull(),
+  insurer: text('insurer'),
+  /** The member insured; null = the whole family (a family floater) or someone not tracked as a member. */
+  memberId: text('member_id'),
+  /** Sum assured / sum insured, paise. */
+  cover: integer('cover').notNull().default(0),
+  /** Premium per payment, paise. */
+  premium: integer('premium').notNull().default(0),
+  frequency: text('frequency').$type<PremiumFrequency>().notNull().default('yearly'),
+  /** A premium due date (renewal); the next one is found by stepping by `frequency`. */
+  dueDate: text('due_date'),
+  /** When the cover ends (term plans, endowment maturity). */
+  endDate: text('end_date'),
+  /** Group cover from an employer: it ends with the job. */
+  employer: integer('employer', { mode: 'boolean' }).notNull().default(false),
+  note: text('note'),
+});
+
 /** Family-wide settings that sync (month start day, family name...). id = setting key. */
 export const familySettings = sqliteTable('family_settings', {
   ...synced,
@@ -260,6 +285,7 @@ export const syncedTables = {
   valuations,
   goals,
   goal_contributions: goalContributions,
+  policies,
 } as const;
 
 export type SyncedTableName = keyof typeof syncedTables;
@@ -273,3 +299,4 @@ export type RecurringRule = typeof recurringRules.$inferSelect;
 export type Valuation = typeof valuations.$inferSelect;
 export type Goal = typeof goals.$inferSelect;
 export type GoalContribution = typeof goalContributions.$inferSelect;
+export type Policy = typeof policies.$inferSelect;

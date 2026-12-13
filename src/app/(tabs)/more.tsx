@@ -47,8 +47,10 @@ export default function More() {
         Plan & grow
       </Text>
       <Card padded={false}>
+        {item('Financial health', 'Your score: savings, emergency fund, loans, insurance, investing', 'heart-pulse', '/health')}
         {item('Goals', 'Emergency fund, house, education, retirement', 'flag-checkered', '/goals')}
         {item('Net worth & investments', 'Mutual funds, FDs, PPF, gold, property; returns', 'chart-areaspline', '/networth')}
+        {item('Insurance', 'Term & health cover: is it enough? Premium reminders', 'shield-account-outline', '/insurance')}
         {item('Debt planner', 'Loans & cards: payoff date, prepayments, avalanche vs snowball', 'bank-minus', '/debts')}
         {item('Calculators', 'SIP, FD, RD, PPF, EMI, FIRE, retirement, inflation', 'calculator-variant-outline', '/calculators')}
       </Card>

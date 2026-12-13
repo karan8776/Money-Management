@@ -150,7 +150,7 @@ describe('sync of the new tables', () => {
 
     // A partner file from an older app (no table list): new tables are sent in full every time.
     s.read.insert(syncPeers).values({ node: 'cccc', name: 'Old phone', seen: JSON.stringify(s.knowledge()) }).run();
-    expect(tablesToSendInFull(s).sort()).toEqual(['goal_contributions', 'goals', 'valuations']);
+    expect(tablesToSendInFull(s).sort()).toEqual(['goal_contributions', 'goals', 'policies', 'valuations']);
     // Once the partner's file lists the tables, sending is incremental again.
     s.read.delete(syncPeers).run();
     const reply = await buildSyncFile(partner, { deviceName: 'B', key });
