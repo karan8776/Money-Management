@@ -40,10 +40,12 @@ export const SMS_DEVICE = {
   lastScanAt: 'smsLastScanAt',
 } as const;
 
-/** How far back to read when turning auto-capture on. */
-export type Backfill = 'none' | '30d' | '180d';
+/** How far back to read when turning auto-capture on, or when reading the inbox again. */
+export type Backfill = 'none' | '30d' | '180d' | '365d';
 
 const DAY = 24 * 3600 * 1000;
+
+const BACKFILL_DAYS: Record<Backfill, number> = { none: 0, '30d': 30, '180d': 180, '365d': 365 };
 /** Resolved messages are forgotten after this long. */
 const KEEP_RESOLVED_MS = 60 * DAY;
 
@@ -77,7 +79,7 @@ export function captureSettings(store: Store) {
 
 /** Turns auto-capture on: new messages from now, plus older ones (for review) as far back as asked. */
 export function enableCapture(store: Store, opts: { backfill: Backfill; autoAdd: boolean; notify: boolean }, now = Date.now()): void {
-  const back = opts.backfill === '30d' ? 30 * DAY : opts.backfill === '180d' ? 180 * DAY : 0;
+  const back = BACKFILL_DAYS[opts.backfill] * DAY;
   store.batch(() => {
     store.setDevice(SMS_DEVICE.enabled, '1');
     store.setDevice(SMS_DEVICE.autoAdd, opts.autoAdd ? '1' : '0');
@@ -91,6 +93,16 @@ export function enableCapture(store: Store, opts: { backfill: Backfill; autoAdd:
 
 export function disableCapture(store: Store): void {
   store.setDevice(SMS_DEVICE.enabled, '0');
+}
+
+/**
+ * "Re-sync": the next inbox read starts `backfill` ago again, so messages missed before
+ * (capture was off, the phone was off, or an older version didn't recognise them) are
+ * picked up. Messages already kept are not added twice, and ones dismissed stay dismissed.
+ * As always, only messages from after auto-capture was turned on can be added without a review.
+ */
+export function rewindScan(store: Store, backfill: Exclude<Backfill, 'none'>, now = Date.now()): void {
+  store.setDevice(SMS_DEVICE.scannedTo, String(now - BACKFILL_DAYS[backfill] * DAY));
 }
 
 /** Where the next inbox read starts (ms). */

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, HelperText, Switch, Text, TextInput, useTheme } from 'react-native-paper';
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Button, Chip, HelperText, SegmentedButtons, Switch, Text, TextInput, useTheme } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { AccountType } from '@/db/schema';
@@ -9,14 +9,16 @@ import { parseRupeesToPaise } from '@/domain/money';
 import { deriveFamilyKey, rememberFamilyKey, storeFamilyKey } from '@/platform/family-key';
 import { pickFile } from '@/platform/files';
 import { ensureReminderPermission } from '@/platform/reminders';
+import { smsCaptureAvailable, turnOnCapture } from '@/platform/sms';
 import { runStartupTasks } from '@/platform/startup';
 import { createFamily, DEVICE, listMembers } from '@/repos/setup';
+import { pendingCount, type Backfill } from '@/repos/sms-inbox';
 import { readEnvelopeHeader, type EnvelopeHeader } from '@/sync/envelope';
 import { importFile } from '@/sync/family-sync';
 import { CategoryAvatar, Icon, muted } from '@/ui/components';
 import { useStore } from '@/ui/data';
 
-type Step = 'welcome' | 'names' | 'cycle' | 'accounts' | 'passphrase' | 'join' | 'whoami';
+type Step = 'welcome' | 'names' | 'cycle' | 'accounts' | 'passphrase' | 'join' | 'whoami' | 'sms';
 
 interface AccountDraft {
   enabled: boolean;
@@ -55,6 +57,10 @@ export default function Onboarding() {
   // Join / restore
   const [file, setFile] = useState<{ bytes: Uint8Array; header: EnvelopeHeader } | null>(null);
 
+  // Bank SMS (Android)
+  const [smsBackfill, setSmsBackfill] = useState<Backfill>('30d');
+  const [smsProblem, setSmsProblem] = useState<'denied' | 'blocked' | null>(null);
+
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
 
   async function finishNewFamily() {
@@ -83,7 +89,7 @@ export default function Onboarding() {
       await rememberFamilyKey(familyId, pass);
       await ensureReminderPermission().catch(() => false);
       await runStartupTasks(store);
-      router.replace('/');
+      afterSetup();
     } catch (e) {
       fail(e);
     } finally {
@@ -126,7 +132,30 @@ export default function Onboarding() {
     });
     await ensureReminderPermission().catch(() => false);
     await runStartupTasks(store);
-    router.replace('/');
+    afterSetup();
+  }
+
+  /** The family is set up: on Android, offer to sync with bank SMS first. */
+  function afterSetup() {
+    if (smsCaptureAvailable()) setStep('sms');
+    else router.replace('/');
+  }
+
+  async function syncSms() {
+    setError(null);
+    setSmsProblem(null);
+    setBusy(true);
+    try {
+      const res = await turnOnCapture(store, { backfill: smsBackfill, autoAdd: true, notify: true });
+      if (res !== 'on') return setSmsProblem(res);
+      router.replace('/');
+      // Older messages always wait for a review.
+      if (pendingCount(store)) router.push('/sms');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const body = (() => {
@@ -279,6 +308,51 @@ export default function Onboarding() {
 
       case 'whoami':
         return <WhoAmI onPick={chooseMe} />;
+
+      case 'sms':
+        return (
+          <View style={styles.gap}>
+            <StepTitle title="Sync with bank SMS?" />
+            <Text variant="bodyMedium" style={muted(theme)}>
+              Family Money can read bank, card and UPI messages on this phone and add the spends for you. Only messages from banks
+              (senders like VM-HDFCBK) are read, never ones from people. Nothing leaves this phone.
+            </Text>
+            <Text variant="labelLarge">Read messages from</Text>
+            <SegmentedButtons
+              value={smsBackfill}
+              onValueChange={(v) => setSmsBackfill(v as Backfill)}
+              buttons={[
+                { value: 'none', label: 'From now' },
+                { value: '30d', label: '30 days' },
+                { value: '180d', label: '6 months' },
+              ]}
+            />
+            <HelperText type="info" style={{ paddingHorizontal: 0 }}>
+              Older messages wait for a quick review instead of being added straight away. If the balances you entered already include
+              them, untick them there. You can re-sync any time from More → Bank SMS.
+            </HelperText>
+            {smsProblem ? (
+              <View style={{ gap: 8 }}>
+                <Text variant="bodyMedium" style={{ color: theme.colors.error }}>
+                  {smsProblem === 'blocked'
+                    ? 'SMS access was turned down before, so Android won’t ask again. Allow “SMS” in the app’s permissions, then try again.'
+                    : 'Family Money needs SMS access to read bank messages.'}
+                </Text>
+                {smsProblem === 'blocked' ? (
+                  <Button mode="outlined" icon="cog-outline" onPress={() => Linking.openSettings()} style={{ alignSelf: 'flex-start' }}>
+                    Open app settings
+                  </Button>
+                ) : null}
+              </View>
+            ) : null}
+            <Button mode="contained" icon="message-text-lock-outline" onPress={syncSms} loading={busy} disabled={busy} contentStyle={styles.btn}>
+              Allow SMS access and sync
+            </Button>
+            <Button onPress={() => router.replace('/')} disabled={busy}>
+              Not now
+            </Button>
+          </View>
+        );
     }
   })();
 
@@ -294,7 +368,7 @@ export default function Onboarding() {
           ) : null}
           {busy ? (
             <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center' }]}>
-              Securing your keys… this takes a moment.
+              {step === 'sms' ? 'Reading bank messages…' : 'Securing your keys… this takes a moment.'}
             </Text>
           ) : null}
         </ScrollView>

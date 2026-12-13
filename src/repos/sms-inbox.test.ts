@@ -12,6 +12,7 @@ import {
   pendingCount,
   recentAutoAdded,
   resolveReview,
+  rewindScan,
   scannedTo,
 } from './sms-inbox';
 import { listTransactions } from './transactions';
@@ -137,5 +138,26 @@ describe('bank SMS auto-capture', () => {
     const noDate = 'Rs 50.00 debited from A/c XX1234 for UPI txn to METRO RAIL. Ref 634500001111';
     ingestMessages(s, [sms(noDate, NOW - 3 * DAY)], NOW);
     expect(inboxPreview(s, '2026-12-06').items[0].date).toBe('2026-12-03');
+  });
+
+  it('re-sync reads again from further back without adding anything twice or bringing back dismissed ones', () => {
+    const { s, hdfc } = family();
+    rememberHdfc(s, hdfc);
+    enableCapture(s, { backfill: 'none', autoAdd: true, notify: true }, NOW - 10 * DAY);
+    ingestMessages(s, [sms(ZOMATO, NOW - DAY)], NOW);
+    ingestMessages(s, [sms(CARD_SPEND, NOW - DAY, 'AX-ICICIT')], NOW);
+    const before = listTransactions(s, {}).length;
+    resolveReview(s, inboxPreview(s, '2026-12-06').items.map((i) => ({ ...i, include: false })), NOW);
+    expect(pendingCount(s)).toBe(0);
+
+    rewindScan(s, '180d', NOW);
+    expect(scannedTo(s)).toBe(NOW - 180 * DAY);
+    // The same messages read again.
+    expect(ingestMessages(s, [sms(ZOMATO, NOW - DAY), sms(CARD_SPEND, NOW - DAY, 'AX-ICICIT')], NOW)).toEqual({ kept: 0, autoAdded: 0 });
+    expect(listTransactions(s, {}).length).toBe(before);
+    expect(pendingCount(s)).toBe(0);
+
+    rewindScan(s, '365d', NOW);
+    expect(scannedTo(s)).toBe(NOW - 365 * DAY);
   });
 });

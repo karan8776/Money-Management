@@ -11,6 +11,7 @@ import {
   enableCapture,
   ingestMessages,
   isCaptureOn,
+  rewindScan,
   scannedTo,
   SMS_DEVICE,
   type Backfill,
@@ -131,6 +132,21 @@ async function scan(store: Store): Promise<ScanResult> {
   store.setDevice(SMS_DEVICE.lastScanAt, String(Date.now()));
   native.clearNotifications();
   return total;
+}
+
+/**
+ * Hard refresh: reads the inbox again from `backfill` ago (asking for SMS access again if
+ * it was taken away). Waits for a read already running, so it can't move the start back on.
+ */
+export async function resyncSmsInbox(store: Store, backfill: Exclude<Backfill, 'none'>): Promise<ScanResult | 'denied' | 'blocked'> {
+  if (!native) return 'denied';
+  if (!(await hasSmsPermission())) {
+    const perm = await requestSmsPermission();
+    if (perm !== 'granted') return perm;
+  }
+  while (running) await running.catch(() => undefined);
+  rewindScan(store, backfill);
+  return scanSmsInbox(store);
 }
 
 /**

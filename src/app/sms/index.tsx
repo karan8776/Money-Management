@@ -1,13 +1,15 @@
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, HelperText, List, SegmentedButtons, Snackbar, Switch, Text, useTheme } from 'react-native-paper';
+import { Button, Dialog, HelperText, List, Portal, RadioButton, SegmentedButtons, Snackbar, Switch, Text, useTheme } from 'react-native-paper';
 
 import { formatDate } from '@/domain/dates';
 import {
   hasSmsPermission,
   requestSmsPermission,
+  resyncSmsInbox,
   scanSmsInbox,
+  type ScanResult,
   smsCaptureAvailable,
   syncNativeSettings,
   turnOffCapture,
@@ -165,6 +167,8 @@ function Inbox() {
   const [message, setMessage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [permission, setPermission] = useState<boolean | null>(null);
+  const [resyncOpen, setResyncOpen] = useState(false);
+  const [resyncing, setResyncing] = useState(false);
 
   const items = useMemo(() => fresh.items.map((i) => edits[i.id] ?? i), [fresh, edits]);
   const selected = items.filter((i) => i.include);
@@ -191,6 +195,25 @@ function Inbox() {
       setMessage(e instanceof Error ? e.message : String(e));
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function resync(backfill: Exclude<Backfill, 'none'>) {
+    setResyncOpen(false);
+    setResyncing(true);
+    try {
+      const r = await resyncSmsInbox(store, backfill);
+      if (r === 'denied' || r === 'blocked') {
+        setPermission(false);
+        if (r === 'blocked') Linking.openSettings();
+        return;
+      }
+      setPermission(true);
+      setMessage(resyncNote(r));
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    } finally {
+      setResyncing(false);
     }
   }
 
@@ -311,6 +334,13 @@ function Inbox() {
         </Text>
         <Card padded={false}>
           <List.Item
+            title={resyncing ? 'Re-syncing…' : 'Re-sync messages'}
+            description="Read the SMS inbox again to pick up bank messages that were missed"
+            left={(p) => <List.Icon {...p} icon="sync" />}
+            onPress={resyncing ? undefined : () => setResyncOpen(true)}
+            disabled={resyncing}
+          />
+          <List.Item
             title="Add sure ones automatically"
             description="Off: every message waits for your review"
             right={() => <Switch value={settings.autoAdd} onValueChange={(v) => setSetting(SMS_DEVICE.autoAdd, v)} />}
@@ -359,10 +389,46 @@ function Inbox() {
         />
       ) : null}
 
+      {resyncOpen ? <ResyncDialog onDismiss={() => setResyncOpen(false)} onConfirm={resync} /> : null}
+
       <Snackbar visible={!!message} onDismiss={() => setMessage(null)} duration={3000}>
         {message ?? ''}
       </Snackbar>
     </>
+  );
+}
+
+function resyncNote(r: ScanResult): string {
+  if (!r.kept) return r.read ? `Checked ${r.read} bank messages · nothing new` : 'No bank messages found';
+  return `${r.kept} new bank message${r.kept === 1 ? '' : 's'}${r.autoAdded ? `, ${r.autoAdded} added` : ''}${r.kept > r.autoAdded ? ' · review below' : ''}`;
+}
+
+/** Hard refresh: how far back to read the inbox again. */
+function ResyncDialog({ onDismiss, onConfirm }: { onDismiss: () => void; onConfirm: (b: Exclude<Backfill, 'none'>) => void }) {
+  const theme = useTheme();
+  const [back, setBack] = useState<Exclude<Backfill, 'none'>>('30d');
+  return (
+    <Portal>
+      <Dialog visible onDismiss={onDismiss}>
+        <Dialog.Title>Re-sync bank SMS</Dialog.Title>
+        <Dialog.Content style={{ gap: 8 }}>
+          <Text variant="bodyMedium" style={muted(theme)}>
+            Reads your SMS inbox again. Messages already added won’t be added twice, and ones you dismissed stay dismissed.
+          </Text>
+          <RadioButton.Group value={back} onValueChange={(v) => setBack(v as Exclude<Backfill, 'none'>)}>
+            <RadioButton.Item label="Last 30 days" value="30d" />
+            <RadioButton.Item label="Last 6 months" value="180d" />
+            <RadioButton.Item label="Last 1 year" value="365d" />
+          </RadioButton.Group>
+        </Dialog.Content>
+        <Dialog.Actions>
+          <Button onPress={onDismiss}>Cancel</Button>
+          <Button mode="contained" onPress={() => onConfirm(back)}>
+            Re-sync
+          </Button>
+        </Dialog.Actions>
+      </Dialog>
+    </Portal>
   );
 }
 
