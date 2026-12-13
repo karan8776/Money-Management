@@ -26,7 +26,7 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   payees with similar names, then well-known Indian merchants. Fills in missing categories in one go.
 - **Add from SMS.** Paste bank, card or UPI messages and they become transactions after a quick check: amount, payee,
   account (from its last digits), category and date filled in, OTPs and offers skipped, duplicates caught.
-- **Statements in any format.** Excel or CSV from any bank: title and account lines are skipped, columns are worked out from
+- **Statements in any format.** PDF (password-protected e-statements too), Excel or CSV from any bank: title and account lines are skipped, columns are worked out from
   their values (any names, any language, no headings at all, decimal commas), and the result is checked against the running
   balance. For unusual files, an optional **AI assistant** reads the column layout: Google Gemini (free tier), OpenRouter free
   models, Groq, Claude, OpenAI or any OpenAI-compatible service, with any model you choose. It is off until you add a key, and

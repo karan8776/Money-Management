@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 
 import { utf8Decode } from '@/lib/bytes';
 
+import { isPdf, readPdf } from './pdf';
 import { decodeEntities } from './text';
 import { readXls } from './xls';
 import { readXlsx } from './xlsx';
@@ -15,14 +16,13 @@ const startsWith = (b: Uint8Array, sig: number[]) => sig.every((v, i) => b[i] ==
 
 /**
  * Reads a bank statement file into a table. Understands CSV / TSV / semicolon text,
- * Excel .xlsx, old Excel .xls, and the HTML tables some banks save with an .xls name.
+ * Excel .xlsx, old Excel .xls, the HTML tables some banks save with an .xls name,
+ * and PDF statements with text in them (password-protected ones with `password`).
  */
-export function readTable(bytes: Uint8Array, fileName = ''): Table {
+export function readTable(bytes: Uint8Array, fileName = '', options: { password?: string } = {}): Table {
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return clean(readXlsx(bytes));
   if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return clean(readXls(bytes));
-  if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) {
-    throw new UnsupportedFileError('PDF statements cannot be read. Download the statement as Excel or CSV from net banking instead.');
-  }
+  if (isPdf(bytes)) return clean(readPdf(bytes, options.password));
   const text = decodeText(bytes);
   if (/<table[\s>]/i.test(text.slice(0, 200_000))) return clean(readHtmlTables(text));
   if (/\.(numbers|ods)$/i.test(fileName)) throw new UnsupportedFileError('Save the sheet as CSV or Excel (.xlsx) first.');
