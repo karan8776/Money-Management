@@ -86,6 +86,31 @@ describe('add from text', () => {
     expect(s.changesSince({}, { excludePrivate: true }).some((c) => c.t === 'family_settings' && c.r.startsWith('smsAccount:'))).toBe(true);
   });
 
+  it('fills in the account for other messages with the same card digits', () => {
+    const { s } = family();
+    saveAccount(s, { name: 'HDFC Salary', type: 'bank', openingBalance: 0, ownerId: null, isPrivate: false });
+    const salaryAcc = listAccounts(s).find((a) => a.name === 'HDFC Salary')!.id;
+    const other = 'Sent Rs.80.00\nFrom HDFC Bank A/C *9999\nTo CHAI POINT\nOn 04/12/26\nRef 634512345999\nNot You?\nCall 18002586161';
+    const p = previewText(s, [SWIGGY, SWIGGY.replace('450.00', '120.00').replace('5678', '5679'), SALARY, other].join('\n\n'), TODAY);
+    expect(p.items.map((i) => i.accountId)).toEqual([null, null, null, null]);
+
+    // The second ··1234 message was unticked: it gets the account but stays unticked.
+    const items = p.items.map((i, n) => (n === 1 ? { ...i, include: false } : i));
+    const picked = withAccount(s, items, items[0].id, salaryAcc);
+    expect(picked.map((i) => [i.accountId, i.accountSure, i.include])).toEqual([
+      [salaryAcc, true, true],
+      [salaryAcc, true, false],
+      [salaryAcc, true, true],
+      [null, false, true],
+    ]);
+    // The salary credit is worked out again for its new account.
+    expect(picked[2]).toMatchObject({ kind: 'income', status: 'new' });
+
+    // An account already picked in the review isn't changed by a later pick for the same digits.
+    const again = withAccount(s, picked, picked[0].id, listAccounts(s).find((a) => a.name === 'HDFC Savings')!.id);
+    expect(again.slice(1, 3).map((i) => i.accountId)).toEqual([salaryAcc, salaryAcc]);
+  });
+
   it('turns ATM cash into a transfer and keeps one transfer for a card bill sent as two messages', () => {
     const { s, hdfc, card, cash } = family();
     const atm = 'Rs.2000 withdrawn at ATM S1AW000123 from HDFC Bank A/cX1234 on 05Dec26. Available Balance Rs.12345.67.';

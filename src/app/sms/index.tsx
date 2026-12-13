@@ -120,7 +120,7 @@ function Setup() {
         </HelperText>
         <List.Item
           title="Add sure ones automatically"
-          description="Off: every message waits for your review"
+          description={autoAddNote(autoAdd)}
           style={styles.listItem}
           right={() => <Switch value={autoAdd} onValueChange={setAutoAdd} />}
         />
@@ -342,7 +342,7 @@ function Inbox() {
           />
           <List.Item
             title="Add sure ones automatically"
-            description="Off: every message waits for your review"
+            description={autoAddNote(settings.autoAdd)}
             right={() => <Switch value={settings.autoAdd} onValueChange={(v) => setSetting(SMS_DEVICE.autoAdd, v)} />}
           />
           <List.Item
@@ -382,9 +382,16 @@ function Inbox() {
           item={current}
           onDismiss={() => setEditing(null)}
           onSave={(accountId, patch) => {
-            const base = accountId !== current.accountId ? withAccount(store, items, current.id, accountId) : items;
+            // A new account, or a guessed one confirmed: other messages with the same card digits get it too.
+            const reassign = accountId !== current.accountId || !current.accountSure;
+            const base = reassign ? withAccount(store, items, current.id, accountId) : items;
+            const filled = base.filter((i, n) => i.id !== current.id && i.accountId !== items[n].accountId).length;
             setItems(base.map((i) => (i.id === current.id ? { ...i, ...patch, include: true } : i)));
             setEditing(null);
+            if (filled) {
+              const digits = current.message.last4 ? ` from ··${current.message.last4}` : '';
+              setMessage(`Also set for ${filled} other message${filled === 1 ? '' : 's'}${digits}`);
+            }
           }}
         />
       ) : null}
@@ -396,6 +403,11 @@ function Inbox() {
       </Snackbar>
     </>
   );
+}
+
+/** What the auto-add switch does in its current position. */
+function autoAddNote(on: boolean): string {
+  return on ? 'On: clear messages are added by themselves; unsure ones wait here' : 'Off: every message waits for your review';
 }
 
 function resyncNote(r: ScanResult): string {

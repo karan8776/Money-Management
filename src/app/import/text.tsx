@@ -158,7 +158,9 @@ export default function AddFromText() {
           item={current}
           onDismiss={() => setEditing(null)}
           onSave={(accountId, patch) => {
-            const base = accountId !== current.accountId ? withAccount(store, items, current.id, accountId) : items;
+            // A new account, or a guessed one confirmed: other messages with the same card digits get it too.
+            const reassign = accountId !== current.accountId || !current.accountSure;
+            const base = reassign ? withAccount(store, items, current.id, accountId) : items;
             setItems(base.map((i) => (i.id === current.id ? { ...i, ...patch, include: true } : i)));
             setEditing(null);
           }}

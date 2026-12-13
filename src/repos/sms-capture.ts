@@ -190,13 +190,34 @@ export function isSure(item: CaptureItem): boolean {
   );
 }
 
-/** The same message pointed at another account: kind, category and duplicate check are worked out again. */
+/** Messages from the same bank naming the same last digits: they are about the same account. */
+const sameDigits = (a: BankMessage, b: BankMessage) => !!a.last4 && a.last4 === b.last4 && a.bank.toLowerCase() === b.bank.toLowerCase();
+
+/**
+ * The same message pointed at another account: kind, category and duplicate check are worked out again.
+ * Other messages in the list with the same bank and last digits get that account too, unless their
+ * account is already sure (picked in this review, or remembered); unticked ones stay unticked.
+ */
 export function withAccount(store: Store, items: CaptureItem[], id: string, accountId: string): CaptureItem[] {
+  const target = items.find((i) => i.id === id);
   const next = items.map((i) => {
-    if (i.id !== id) return i;
+    const picked = i.id === id;
+    const sibling = !picked && !!target && i.status !== 'added' && !i.accountSure && sameDigits(i.message, target.message);
+    if (!picked && !sibling) return i;
     const movement = classify(store, i.message, i.merchant, accountId);
     const categoryId = i.kind !== 'transfer' && movement.kind === i.kind && i.categoryId ? i.categoryId : movement.categoryId;
-    return { ...i, ...movement, suggestedCategoryId: movement.categoryId, categoryId, accountId, accountSure: true, status: 'new' as const, duplicateOf: undefined, include: true };
+    return {
+      ...i,
+      ...movement,
+      suggestedCategoryId: movement.categoryId,
+      categoryId,
+      accountId,
+      accountSure: true,
+      status: 'new' as const,
+      duplicateOf: undefined,
+      // A message held back only as a duplicate is ticked again; the check below holds it back if it still is one.
+      include: picked || i.status === 'duplicate' ? true : i.include,
+    };
   });
   return checkDuplicates(store, next);
 }
