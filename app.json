@@ -2,7 +2,7 @@
   "expo": {
     "name": "Family Money",
     "slug": "family-money",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "familymoney",
@@ -23,7 +23,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "app.familymoney.manager",
-      "versionCode": 4,
+      "versionCode": 5,
       "permissions": [
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
