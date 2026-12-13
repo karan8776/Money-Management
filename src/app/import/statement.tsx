@@ -3,9 +3,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Checkbox, Chip, Dialog, HelperText, IconButton, Portal, SegmentedButtons, Snackbar, Text, TextInput, useTheme } from 'react-native-paper';
 
+import { preset } from '@/ai/providers';
+import { activeAiConfig, getAiKey } from '@/ai/settings';
 import type { TxKind } from '@/db/schema';
 import { formatDate } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
+import { buildAiPrompt, suggestLayoutWithAi } from '@/import/ai-layout';
+import { checkLayout, type LayoutCheck } from '@/import/detect';
 import type { DateOrder, StatementLayout } from '@/import/statement';
 import { pickFile } from '@/platform/files';
 import { accountById } from '@/repos/reports';
@@ -16,6 +20,7 @@ import {
   openStatement,
   parseStatement,
   prepareImport,
+  withAiLayout,
   withHeaderRow,
   type ImportItem,
   type ImportOutcome,
@@ -52,6 +57,51 @@ export default function ImportStatement() {
   const [name, setName] = useState('');
   const [items, setItems] = useState<ImportItem[]>([]);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  /** The AI prompt waiting for the person to confirm sending it. */
+  const [aiPreview, setAiPreview] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  /** The layout before the AI's suggestion, to undo it. */
+  const [beforeAi, setBeforeAi] = useState<{ opened: OpenedStatement; layout: StatementLayout } | null>(null);
+  const aiConfig = activeAiConfig(store);
+
+  const aiHints = () => ({ fileName, accountType: accountId ? accountById(store, accountId)?.type : undefined });
+
+  const askAi = () => {
+    if (!opened) return;
+    if (!aiConfig) return router.push('/settings/ai');
+    setAiPreview(buildAiPrompt(opened.table, aiHints()));
+  };
+
+  const sendToAi = async () => {
+    if (!opened || !layout || !aiConfig) return;
+    setAiPreview(null);
+    setAiBusy(true);
+    try {
+      const result = await suggestLayoutWithAi(aiConfig, await getAiKey(aiConfig.provider), opened.table, aiHints());
+      const next = withAiLayout(opened, result);
+      setBeforeAi({ opened, layout });
+      setOpened(next);
+      setLayout(next.layout);
+      if (!name.trim() && result.bankName) setName(result.bankName);
+      const c = next.check;
+      setMessage(
+        `AI read ${c.rows} transaction${c.rows === 1 ? '' : 's'}` +
+          (c.balanceAgreement !== null ? `; balances add up on ${Math.round(c.balanceAgreement * 100)}% of rows.` : '.') +
+          (result.note ? ` ${result.note}` : ''),
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const undoAi = () => {
+    if (!beforeAi) return;
+    setOpened(beforeAi.opened);
+    setLayout(beforeAi.layout);
+    setBeforeAi(null);
+  };
 
   const choose = async () => {
     setBusy(true);
@@ -64,6 +114,7 @@ export default function ImportStatement() {
       setLayout(o.layout);
       setAccountId(o.accountId);
       setName(o.name);
+      setBeforeAi(null);
       setStep('map');
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
@@ -111,8 +162,9 @@ export default function ImportStatement() {
           onName={setName}
           onAccount={(id) => {
             setAccountId(id);
-            // Card statements usually show charges as plain numbers and payments with a minus or "Cr".
-            if (!opened.recognized) {
+            // Card statements usually show charges as plain numbers and payments with a minus or "Cr",
+            // unless the file itself proves which way money moves (balances, Dr/Cr, separate columns).
+            if (!opened.recognized && layout && !checkLayout(opened.table, opened.headerRow, layout).directionProven) {
               const type = accountById(store, id)?.type;
               setLayout((l) => (l ? { ...l, outflowSign: type === 'credit_card' ? 'positive' : 'negative' } : l));
             }
@@ -123,6 +175,9 @@ export default function ImportStatement() {
             setOpened(o);
             setLayout(o.layout);
           }}
+          aiProvider={aiConfig ? preset(aiConfig.provider).label : null}
+          aiBusy={aiBusy}
+          onAskAi={askAi}
           onNext={review}
           onCancel={reset}
         />
@@ -131,9 +186,37 @@ export default function ImportStatement() {
         <ReviewStep items={items} accountId={accountId} onItems={setItems} onImport={commit} onBack={() => setStep('map')} />
       ) : null}
       {step === 'done' && outcome && accountId ? <DoneStep outcome={outcome} accountId={accountId} onAgain={reset} /> : null}
-      <Snackbar visible={!!message} onDismiss={() => setMessage(null)} duration={7000}>
+      <Snackbar
+        visible={!!message}
+        onDismiss={() => setMessage(null)}
+        duration={8000}
+        action={beforeAi && opened?.source === 'ai' ? { label: 'Undo', onPress: undoAi } : undefined}
+      >
         {message}
       </Snackbar>
+      <Portal>
+        <Dialog visible={!!aiPreview} onDismiss={() => setAiPreview(null)} style={styles.dialog}>
+          <Dialog.Title>Ask AI to read this file?</Dialog.Title>
+          <Dialog.Content style={{ gap: 8 }}>
+            <Text variant="bodySmall" style={muted(theme)}>
+              {`This is sent to ${aiConfig ? `${preset(aiConfig.provider).label} (${aiConfig.model})` : 'the AI service'}, with instructions to find the columns. Only the column layout comes back; transactions are still read on this phone.`}
+            </Text>
+          </Dialog.Content>
+          <Dialog.ScrollArea style={{ maxHeight: 300, paddingHorizontal: 16 }}>
+            <ScrollView horizontal={false}>
+              <Text variant="bodySmall" selectable style={styles.mono}>
+                {aiPreview}
+              </Text>
+            </ScrollView>
+          </Dialog.ScrollArea>
+          <Dialog.Actions>
+            <Button onPress={() => setAiPreview(null)}>Cancel</Button>
+            <Button mode="contained" icon="send" onPress={sendToAi}>
+              Send
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
     </View>
   );
 }
@@ -152,12 +235,13 @@ function PickStep({ onPick, busy }: { onPick: () => void; busy: boolean }) {
           </Text>
         </View>
         <Text variant="bodyMedium" style={muted(theme)}>
-          Download your statement from net banking as Excel (.xls / .xlsx) or CSV, then pick it here. The file is read on this phone
-          and never uploaded anywhere.
+          Download your statement from net banking as Excel (.xls / .xlsx) or CSV, then pick it here. The file is read on this phone;
+          nothing is uploaded unless you choose to ask the AI assistant about an unusual file.
         </Text>
         <View style={{ gap: 6 }}>
           {[
-            ['table-search', 'Columns are detected automatically and remembered for each bank.'],
+            ['table-search', 'Any layout: title lines, odd column names and formats are worked out and checked against the balance.'],
+            ['robot-outline', 'Unusual file? Ask AI (Gemini, Claude, free models…) to read the columns. Remembered for each bank.'],
             ['shape-outline', 'Categories are suggested from your own history and common merchants.'],
             ['content-duplicate', 'Rows you already entered, or imported before, are skipped.'],
             ['scale-balance', 'The closing balance is checked against the app.'],
@@ -193,6 +277,10 @@ function MapStep(props: {
   onAccount: (id: string) => void;
   onLayout: (l: StatementLayout) => void;
   onHeaderRow: (row: number) => void;
+  /** Name of the AI provider set up, or null when the assistant is off. */
+  aiProvider: string | null;
+  aiBusy: boolean;
+  onAskAi: () => void;
   onNext: () => void;
   onCancel: () => void;
 }) {
@@ -202,6 +290,7 @@ function MapStep(props: {
   const accounts = useMemo(() => listAccounts(store).filter((a) => a.type !== 'investment'), [store]);
   const [editing, setEditing] = useState<ColumnField | null>(null);
   const parsed = useMemo(() => parseStatement(opened, layout), [opened, layout]);
+  const check = useMemo(() => checkLayout(opened.table, opened.headerRow, layout), [opened, layout]);
   const split = layout.amount === null;
   const sampleRow = opened.table[opened.headerRow + 1] ?? [];
 
@@ -221,10 +310,13 @@ function MapStep(props: {
         <Text variant="bodySmall" style={muted(theme)}>
           {opened.recognized
             ? `Recognized your saved “${props.name}” layout.`
-            : opened.headerRow >= 0
-              ? `Found the column headings on row ${opened.headerRow + 1}. Check the columns below.`
-              : 'No column headings found, so columns are numbered. Pick them below.'}
+            : opened.source === 'ai'
+              ? `Columns suggested by AI${opened.headerRow >= 0 ? `, headings on row ${opened.headerRow + 1}` : ''}. Check them below.`
+              : opened.headerRow >= 0
+                ? `Found the column headings on row ${opened.headerRow + 1}. Check the columns below.`
+                : 'No column headings found, so columns are numbered. Pick them below.'}
         </Text>
+        <CheckLine check={check} />
         <View style={[styles.row, { gap: 0 }]}>
           <Text variant="bodySmall" style={[muted(theme), { flex: 1 }]}>
             Headings row: {opened.headerRow >= 0 ? opened.headerRow + 1 : 'none'}
@@ -232,6 +324,18 @@ function MapStep(props: {
           <IconButton icon="arrow-up" size={18} accessibilityLabel="Headings are higher up" onPress={() => props.onHeaderRow(opened.headerRow - 1)} />
           <IconButton icon="arrow-down" size={18} accessibilityLabel="Headings are further down" onPress={() => props.onHeaderRow(opened.headerRow + 1)} />
         </View>
+        {check.confidence !== 'high' || props.aiProvider ? (
+          <Button
+            mode={check.confidence === 'high' ? 'text' : 'contained-tonal'}
+            icon="robot-outline"
+            onPress={props.onAskAi}
+            loading={props.aiBusy}
+            disabled={props.aiBusy}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            {props.aiBusy ? 'Asking AI…' : props.aiProvider ? `Ask AI to read the columns` : 'Set up AI help for unusual files'}
+          </Button>
+        ) : null}
       </Card>
 
       <Text variant="labelLarge" style={styles.label}>
@@ -371,6 +475,35 @@ function MapStep(props: {
         }}
       />
     </ScrollView>
+  );
+}
+
+/** One line on how sure the column reading is, and why. */
+function CheckLine({ check }: { check: LayoutCheck }) {
+  const theme = useTheme();
+  const tone = useTone();
+  const color = check.confidence === 'high' ? theme.colors.primary : check.confidence === 'medium' ? tone.transfer : theme.colors.error;
+  const icon = check.confidence === 'high' ? 'check-decagram-outline' : check.confidence === 'medium' ? 'alert-circle-outline' : 'help-circle-outline';
+  const pct = check.balanceAgreement === null ? null : Math.round(check.balanceAgreement * 100);
+  const text =
+    check.rows === 0
+      ? 'No transactions could be read with these columns.'
+      : pct !== null && pct >= 90
+        ? `Balances add up on ${pct}% of rows, so the columns look right.`
+        : check.confidence === 'high'
+          ? 'Column names and amounts match.'
+          : pct !== null
+            ? `Balances add up on only ${pct}% of rows. Check the amount columns.`
+            : !check.directionProven
+              ? 'Can’t tell from the file which amounts are money out. Check the sign setting below.'
+              : `Read ${check.rows} of ${check.candidates} rows that look like transactions. Check the columns.`;
+  return (
+    <View style={[styles.row, { gap: 6 }]}>
+      <Icon name={icon} size={16} color={color} />
+      <Text variant="bodySmall" style={{ color, flex: 1 }}>
+        {text}
+      </Text>
+    </View>
   );
 }
 
@@ -735,6 +868,7 @@ const styles = StyleSheet.create({
   fieldRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   previewRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
   dialog: { maxWidth: 560, alignSelf: 'center', width: '92%' },
+  mono: { fontFamily: 'monospace', fontSize: 11, lineHeight: 15 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 24, paddingVertical: 10 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 8, paddingRight: 14, paddingLeft: 4 },
   balanceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

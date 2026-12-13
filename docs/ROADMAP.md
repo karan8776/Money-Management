@@ -21,7 +21,7 @@ Offline has four weaknesses. Here is how the app handles each:
 | Two phones must agree | Every change is recorded per field with a hybrid clock and merged without conflicts (see [ARCHITECTURE.md](ARCHITECTURE.md)). Each phone is also a live copy of the other. |
 | Lost/broken phone = lost data | Encrypted backup file (save to Drive/email/computer), a "last backup" warning on Home, and a weekly automatic backup inside the app. |
 | No bank feeds or live prices | Bank statements (Excel/CSV) can be imported, and bank/UPI SMS are read automatically on Android. Investment values are entered or imported. An optional NAV refresh (Phase 3) stays **off by default**. |
-| No cloud AI | Insights are deterministic rules computed on the phone. On-device AI is optional, for phones that support it (Phase 4). |
+| No cloud AI by default | Insights are deterministic rules computed on the phone. The one exception is opt-in: the AI assistant can read an unusual statement's column layout with your own key (free Gemini / OpenRouter models work), after showing you the masked sample. On-device AI is optional, for phones that support it (Phase 4). |
 
 ## Phase 1 — MVP ✅ (built)
 
@@ -77,6 +77,8 @@ Offline has four weaknesses. Here is how the app handles each:
 - **Bank statement import** ✅ (More → Import bank statement):
   - Reads net-banking downloads as CSV/TSV, Excel `.xlsx`, old Excel `.xls`, and the HTML tables some banks save as `.xls`. PDFs are not supported.
   - Finds the header row below the bank's preamble and guesses the columns (date, narration, withdrawal/deposit or one amount with Dr/Cr, balance, reference) and the date format; you can change any of them.
+  - **Smart detection** (`src/import/detect.ts`): works from the cell values, not just column names, so odd or translated headings, files without headings and decimal commas (`15.000,00`) read correctly. It tries each way the number columns could fit (one signed amount, withdrawal + deposit, which is the balance, which sign is money out) and keeps the one whose amounts add up to the running balance. The screen says how sure it is ("Balances add up on 100% of rows").
+  - **AI assistant (optional)** (More → AI assistant, `src/ai/`): for files the phone is unsure about, an AI model suggests the column layout. Any provider and model: Google Gemini (free tier), OpenRouter (`:free` models), Groq, Anthropic Claude, OpenAI, or any OpenAI-compatible API (Mistral, DeepSeek, self-hosted Ollama over https). Keys stay in the phone's keystore, one per provider. Only a masked sample is sent (names and address lines blanked; account, card, reference numbers, UPI ids and emails hidden; at most 15 transactions), shown to you first; only the layout comes back and is checked against the balance, with Undo.
   - The column layout is **saved per bank** (and synced), so the next statement imports in one tap.
   - Turns narrations like `UPI-SWIGGY-SWIGGY8@YBL-…` into a merchant ("Swiggy") and suggests a category from your own history, then from common Indian merchants.
   - ATM withdrawals become transfers to Cash, credit-card bill payments become transfers to the card.

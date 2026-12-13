@@ -4,12 +4,12 @@ import { and, eq, gte, inArray, like, lte, or } from 'drizzle-orm';
 import { accounts, familySettings, transactions, type TxKind } from '@/db/schema';
 import type { Store } from '@/db/store';
 import { addDays, daysBetween, type ISODate } from '@/domain/dates';
+import type { AiLayoutResult } from '@/import/ai-layout';
 import { guessBank, isAtmWithdrawal, isCardBillPayment, isCardPaymentReceived } from '@/import/categorize';
+import { checkLayout, detectStatement, type LayoutCheck } from '@/import/detect';
 import {
   chronological,
   extractRows,
-  findHeaderRow,
-  guessLayout,
   headerSignature,
   merchantFromNarration,
   referenceFromNarration,
@@ -54,6 +54,12 @@ export interface OpenedStatement {
   name: string;
   /** True when a layout saved earlier was recognized. */
   recognized: boolean;
+  /** Where the layout came from: saved for this bank, worked out on the phone, or suggested by the AI assistant. */
+  source: 'saved' | 'detected' | 'ai';
+  /** How well the layout reads the file (rows, balances adding up) and how sure that makes it. */
+  check: LayoutCheck;
+  /** A note from the AI assistant about the file, if it was asked. */
+  aiNote?: string | null;
   /** Suggested account to import into. */
   accountId: string | null;
 }
@@ -92,9 +98,11 @@ export function openStatement(store: Store, bytes: Uint8Array, fileName: string)
     match = saved.get(headerSignature(table[r]));
     if (match) headerRow = r;
   }
-  if (!match) headerRow = findHeaderRow(table);
+  const detected = match ? null : detectStatement(table);
+  if (detected) headerRow = detected.headerRow;
   const { columns, signature } = describeHeader(table, headerRow);
-  const layout = match?.layout ?? guessLayout(table, headerRow);
+  const layout = match?.layout ?? detected!.layout;
+  const check = detected?.check ?? checkLayout(table, headerRow, layout);
   const preamble = table.slice(0, Math.max(0, headerRow)).flat().join(' ');
   const name = match?.name ?? guessBank(`${fileName} ${preamble}`);
 
@@ -109,7 +117,7 @@ export function openStatement(store: Store, bytes: Uint8Array, fileName: string)
     accs.find((a) => a.type === 'bank')?.id ??
     null;
 
-  return { table, headerRow, columns, layout, signature, name, recognized: !!match, accountId };
+  return { table, headerRow, columns, layout, signature, name, recognized: !!match, source: match ? 'saved' : 'detected', check, accountId };
 }
 
 function describeHeader(table: Table, headerRow: number): { columns: string[]; signature: string } {
@@ -121,10 +129,35 @@ function describeHeader(table: Table, headerRow: number): { columns: string[]; s
   };
 }
 
-/** The same file with a different header row (when the guess was wrong); the layout is guessed again. */
+/** The same file with a different header row (when the guess was wrong); the layout is worked out again. */
 export function withHeaderRow(opened: OpenedStatement, headerRow: number): OpenedStatement {
   const row = Math.max(-1, Math.min(opened.table.length - 2, headerRow));
-  return { ...opened, ...describeHeader(opened.table, row), headerRow: row, layout: guessLayout(opened.table, row), recognized: false };
+  const detected = detectStatement(opened.table, { headerRow: row });
+  return {
+    ...opened,
+    ...describeHeader(opened.table, row),
+    headerRow: row,
+    layout: detected.layout,
+    check: detected.check,
+    recognized: false,
+    source: 'detected',
+  };
+}
+
+/** The same file read with the layout the AI assistant suggested, checked like any other layout. */
+export function withAiLayout(opened: OpenedStatement, ai: AiLayoutResult): OpenedStatement {
+  const row = Math.max(-1, Math.min(opened.table.length - 2, ai.headerRow));
+  return {
+    ...opened,
+    ...describeHeader(opened.table, row),
+    headerRow: row,
+    layout: ai.layout,
+    check: checkLayout(opened.table, row, ai.layout),
+    recognized: false,
+    source: 'ai',
+    aiNote: ai.note,
+    name: opened.recognized || !ai.bankName ? opened.name : ai.bankName,
+  };
 }
 
 export function parseStatement(opened: OpenedStatement, layout: StatementLayout): ParsedStatement {

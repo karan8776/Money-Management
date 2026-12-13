@@ -28,7 +28,11 @@ export interface StatementLayout {
   dateOrder: DateOrder;
   /** For a single amount column without Dr/Cr: which sign is money going out. */
   outflowSign: 'negative' | 'positive';
+  /** Decimal mark of amounts: "1,234.50" ('.', the default) or "1.234,50" (','). Missing in layouts saved by older versions. */
+  decimal?: Decimal;
 }
+
+export type Decimal = '.' | ',';
 
 export interface StatementRow {
   /** 1-based row number in the file, for error messages. */
@@ -50,16 +54,16 @@ export interface ParsedStatement {
 
 // -- header detection ----------------------------------------------------------
 
-type Field = 'date' | 'description' | 'debit' | 'credit' | 'amount' | 'drCr' | 'balance' | 'reference';
+export type Field = 'date' | 'description' | 'debit' | 'credit' | 'amount' | 'drCr' | 'balance' | 'reference';
 
 const PATTERNS: Record<Field, RegExp> = {
-  date: /^(txn\.?|tran(saction)?\.?|post(ing|ed)?|value|book(ing)?)?\s*(date|dt\.?)$|^date$/i,
-  description: /narration|description|particulars|remarks|details|transaction\s*(details|remarks|description)|^merchant|^payee/i,
-  debit: /withdrawal|debit|^dr\.?$|paid\s*out|money\s*out|^withdraw/i,
-  credit: /deposit|credit|^cr\.?$|paid\s*in|money\s*in|receipt/i,
-  amount: /^(transaction\s*|txn\.?\s*)?amount|^amt\.?|amount\s*\(/i,
+  date: /^(txn\.?|tran(saction)?\.?|post(ing|ed)?|value|book(ing)?)?\s*(date|dt\.?)$|^date$|^(tarikh|tareekh|dinank)$/i,
+  description: /narration|description|particulars|remarks|details|transaction\s*(details|remarks|description)|^merchant|^payee|^memo$|^vivaran$|^vivran$/i,
+  debit: /withdrawal|debit|^dr\.?$|paid\s*out|money\s*out|^withdraw|^outflow|^spent$|^nikasi$|^nikaasi$/i,
+  credit: /deposit|credit|^cr\.?$|paid\s*in|money\s*in|receipt|^inflow|^received$|^jama$/i,
+  amount: /^(transaction\s*|txn\.?\s*)?amount|^amt\.?|amount\s*\(|^(inr|rs\.?|₹)$|^value\s*\(/i,
   drCr: /^(dr\s*\/\s*cr|cr\s*\/\s*dr|type|debit\s*\/\s*credit|txn\s*type|transaction\s*type)\.?$/i,
-  balance: /balance|bal\.?$/i,
+  balance: /balance|bal\.?$|^running\s*total$|^shesh$|^baki$/i,
   reference: /ref|chq|cheque|utr|instrument/i,
 };
 
@@ -68,7 +72,7 @@ export function headerSignature(header: string[]): string {
   return header.map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, '')).join('|');
 }
 
-function classify(cell: string): Field | null {
+export function classify(cell: string): Field | null {
   const c = cell.trim();
   if (!c || c.length > 60) return null;
   if (PATTERNS.balance.test(c)) return 'balance';
@@ -102,6 +106,8 @@ export function guessLayout(table: Table, headerRow: number): StatementLayout {
     if (!idx.length) return null;
     // Prefer "Txn Date" / "Transaction Date" over "Value Date" when both exist.
     if (f === 'date' && idx.length > 1) return idx.find((i) => /txn|tran|post|^date$/i.test(header[i])) ?? idx[0];
+    // "Details" and "Description" both present: the narration is the column with the longer text.
+    if (f === 'description' && idx.length > 1) return idx.reduce((a, b) => (textLength(data, b) > textLength(data, a) ? b : a));
     return idx[0];
   };
   let date = pick('date');
@@ -122,7 +128,9 @@ export function guessLayout(table: Table, headerRow: number): StatementLayout {
   }
   const debit = pick('debit');
   const credit = pick('credit');
-  const amount = debit === null && credit === null ? pick('amount') ?? columnWhere(data, width, (v) => parseAmount(v) !== null, [date]) : null;
+  const decimal = detectDecimal(data.flat());
+  const amount =
+    debit === null && credit === null ? pick('amount') ?? columnWhere(data, width, (v) => parseAmount(v, decimal) !== null, [date]) : null;
   const drCr = amount !== null ? pick('drCr') : null;
   const samples = data.map((r) => r[date!] ?? '').filter(Boolean);
   return {
@@ -136,7 +144,12 @@ export function guessLayout(table: Table, headerRow: number): StatementLayout {
     reference: pick('reference'),
     dateOrder: detectDateOrder(samples),
     outflowSign: 'negative',
+    decimal,
   };
+}
+
+function textLength(data: Table, c: number): number {
+  return data.reduce((s, r) => s + (r[c] ?? '').length, 0);
 }
 
 function columnWhere(data: Table, width: number, test: (v: string) => boolean, skip: (number | null)[] = []): number | null {
@@ -216,11 +229,28 @@ export function parseDate(raw: string, order: DateOrder): ISODate | null {
 // -- amounts -------------------------------------------------------------------
 
 /**
- * Parses statement amounts: "1,23,456.78", "₹ 450", "INR 99.5", "(1,200.00)", "-450", "450.00 Dr", "1200 CR".
- * Returns paise (always positive), the sign, and a direction when the cell says Dr/Cr. Null when it is not a number.
+ * Picks the decimal mark from sample cells: "15000,00" and "1.234,56" mean a decimal comma (European exports);
+ * Indian and English "1,23,456.78" and "1,234.56" mean a decimal point, the default.
  */
-export function parseAmount(raw: string): { paise: Paise; negative: boolean; direction: Direction | null } | null {
-  let s = raw.trim().replace(/[₹,\s]/g, '').replace(/^(inr|rs\.?)/i, '').replace(/(inr)$/i, '');
+export function detectDecimal(cells: string[]): Decimal {
+  let comma = 0;
+  let point = 0;
+  for (const raw of cells) {
+    const c = raw.trim().replace(/[₹\s]|^(inr|rs\.?|eur|usd|€|\$)|(inr|eur|usd|€|dr|cr)\.?$/gi, '');
+    if (/^[-+(]?\d{1,3}(\.\d{3})+,\d{1,2}\)?-?$|^[-+(]?\d+,\d{2}\)?-?$/.test(c)) comma++;
+    else if (/^[-+(]?\d{1,3}(,\d{2,3})+\.\d{1,2}\)?-?$|^[-+(]?\d+\.\d{1,2}\)?-?$/.test(c)) point++;
+  }
+  return comma > point ? ',' : '.';
+}
+
+/**
+ * Parses statement amounts: "1,23,456.78", "₹ 450", "INR 99.5", "(1,200.00)", "-450", "450.00 Dr", "1200 CR",
+ * and with a decimal comma "1.234,50". Returns paise (always positive), the sign, and a direction when the cell
+ * says Dr/Cr. Null when it is not a number.
+ */
+export function parseAmount(raw: string, decimal: Decimal = '.'): { paise: Paise; negative: boolean; direction: Direction | null } | null {
+  let s = raw.trim().replace(/[₹\s]/g, '').replace(/^(inr|rs\.?)/i, '').replace(/(inr)$/i, '');
+  s = decimal === ',' ? s.replace(/[.']/g, '').replace(',', '.') : s.replace(/,/g, '');
   if (!s) return null;
   let direction: Direction | null = null;
   const dc = /(dr|cr|db|d|c)\.?$/i.exec(s);
@@ -244,7 +274,7 @@ export function parseAmount(raw: string): { paise: Paise; negative: boolean; dir
   return { paise, negative, direction };
 }
 
-function directionWord(raw: string): Direction | null {
+export function directionWord(raw: string): Direction | null {
   const s = raw.trim().toLowerCase();
   if (/^(dr|d|db|debit|withdrawal|wdl|out)\.?$/.test(s)) return 'debit';
   if (/^(cr|c|credit|deposit|dep|in)\.?$/.test(s)) return 'credit';
@@ -256,6 +286,7 @@ function directionWord(raw: string): Direction | null {
 /** Reads the transactions under the header with a layout. Footer lines, opening-balance rows and blanks are skipped. */
 export function extractRows(table: Table, headerRow: number, layout: StatementLayout): ParsedStatement {
   const rows: StatementRow[] = [];
+  const amountOf = (raw: string) => parseAmount(raw, layout.decimal ?? '.');
   const errors: ParsedStatement['errors'] = [];
   const cell = (r: string[], c: number | null) => (c === null ? '' : (r[c] ?? '').trim());
   /** Table index of the last row that belonged to a transaction (its own row or a wrapped narration line). */
@@ -284,12 +315,12 @@ export function extractRows(table: Table, headerRow: number, layout: StatementLa
     let amount: Paise = 0;
     let direction: Direction | null = null;
     if (layout.debit !== null || layout.credit !== null) {
-      const dr = parseAmount(cell(r, layout.debit));
-      const cr = parseAmount(cell(r, layout.credit));
+      const dr = amountOf(cell(r, layout.debit));
+      const cr = amountOf(cell(r, layout.credit));
       if (dr && dr.paise > 0) [amount, direction] = [dr.paise, dr.negative ? 'credit' : 'debit'];
       else if (cr && cr.paise > 0) [amount, direction] = [cr.paise, cr.negative ? 'debit' : 'credit'];
     } else if (layout.amount !== null) {
-      const a = parseAmount(cell(r, layout.amount));
+      const a = amountOf(cell(r, layout.amount));
       if (a && a.paise > 0) {
         amount = a.paise;
         direction =
@@ -300,13 +331,13 @@ export function extractRows(table: Table, headerRow: number, layout: StatementLa
     }
     if (!amount || !direction) {
       // Opening-balance lines and zero rows have a date but no movement.
-      const unreadable = [layout.debit, layout.credit, layout.amount].some((c) => cell(r, c) && parseAmount(cell(r, c)) === null);
+      const unreadable = [layout.debit, layout.credit, layout.amount].some((c) => cell(r, c) && amountOf(cell(r, c)) === null);
       if (unreadable && !/opening|closing|balance b\/?f|brought forward|total/i.test(r.join(' '))) {
         errors.push({ line, message: 'Could not read the amount' });
       }
       continue;
     }
-    const bal = parseAmount(cell(r, layout.balance));
+    const bal = amountOf(cell(r, layout.balance));
     const ref = cell(r, layout.reference);
     rows.push({
       line,
