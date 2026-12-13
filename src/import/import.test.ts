@@ -158,8 +158,8 @@ describe('reading files', () => {
     expect(closingBalance(rows)).toEqual({ date: '2026-12-03', balance: 9_001_00 });
   });
 
-  it('refuses PDFs with a helpful message', () => {
-    expect(() => readTable(utf8Encode('%PDF-1.7 ...'))).toThrow(UnsupportedFileError);
+  it('refuses spreadsheets it cannot read with a helpful message', () => {
+    expect(() => readTable(utf8Encode('x'), 'budget.numbers')).toThrow(UnsupportedFileError);
   });
 });
 

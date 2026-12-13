@@ -9,6 +9,7 @@ import type { TxKind } from '@/db/schema';
 import { formatDate } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
 import { buildAiPrompt, suggestLayoutWithAi } from '@/import/ai-layout';
+import { PasswordError } from '@/import/pdf';
 import { checkLayout, type LayoutCheck } from '@/import/detect';
 import type { DateOrder, StatementLayout } from '@/import/statement';
 import { pickFile } from '@/platform/files';
@@ -63,6 +64,10 @@ export default function ImportStatement() {
   /** The layout before the AI's suggestion, to undo it. */
   const [beforeAi, setBeforeAi] = useState<{ opened: OpenedStatement; layout: StatementLayout } | null>(null);
   const aiConfig = activeAiConfig(store);
+  /** A locked PDF waiting for its password. */
+  const [locked, setLocked] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const aiHints = () => ({ fileName, accountType: accountId ? accountById(store, accountId)?.type : undefined });
 
@@ -103,12 +108,15 @@ export default function ImportStatement() {
     setBeforeAi(null);
   };
 
-  const choose = async () => {
-    setBusy(true);
+  /** Reads the file; a locked PDF opens the password dialog instead. */
+  const openFile = async (file: { name: string; bytes: Uint8Array }, pw?: string) => {
+    // Let the spinner show before reading a large PDF.
+    await new Promise((r) => setTimeout(r, 30));
     try {
-      const file = await pickFile();
-      if (!file) return;
-      const o = openStatement(store, file.bytes, file.name);
+      const o = openStatement(store, file.bytes, file.name, pw);
+      setLocked(null);
+      setPassword('');
+      setPasswordError(null);
       setFileName(file.name);
       setOpened(o);
       setLayout(o.layout);
@@ -117,7 +125,33 @@ export default function ImportStatement() {
       setBeforeAi(null);
       setStep('map');
     } catch (e) {
+      if (e instanceof PasswordError) {
+        setLocked(file);
+        setPasswordError(e.wrongPassword ? 'That password didn’t open it. Check the bank’s email for the format and try again.' : null);
+      } else {
+        setLocked(null);
+        setMessage(e instanceof Error ? e.message : String(e));
+      }
+    }
+  };
+
+  const choose = async () => {
+    setBusy(true);
+    try {
+      const file = await pickFile();
+      if (file) await openFile(file);
+    } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlock = async () => {
+    if (!locked || !password) return;
+    setBusy(true);
+    try {
+      await openFile(locked, password);
     } finally {
       setBusy(false);
     }
@@ -195,6 +229,41 @@ export default function ImportStatement() {
         {message}
       </Snackbar>
       <Portal>
+        <Dialog visible={!!locked} onDismiss={() => setLocked(null)} style={styles.dialog}>
+          <Dialog.Title>This PDF is locked</Dialog.Title>
+          <Dialog.Content style={{ gap: 8 }}>
+            <Text variant="bodyMedium" style={muted(theme)}>
+              Banks protect e-statements with a password, often your customer ID, date of birth (DDMMYYYY) or the first letters
+              of your name with it. The bank’s email says which. The password is only used to open the file and isn’t saved.
+            </Text>
+            <TextInput
+              mode="outlined"
+              label="PDF password"
+              value={password}
+              onChangeText={(t) => {
+                setPassword(t);
+                setPasswordError(null);
+              }}
+              secureTextEntry
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              onSubmitEditing={unlock}
+              error={!!passwordError}
+            />
+            {passwordError ? (
+              <HelperText type="error" style={styles.helper}>
+                {passwordError}
+              </HelperText>
+            ) : null}
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setLocked(null)}>Cancel</Button>
+            <Button mode="contained" icon="lock-open-outline" onPress={unlock} loading={busy} disabled={busy || !password}>
+              Open
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
         <Dialog visible={!!aiPreview} onDismiss={() => setAiPreview(null)} style={styles.dialog}>
           <Dialog.Title>Ask AI to read this file?</Dialog.Title>
           <Dialog.Content style={{ gap: 8 }}>
@@ -235,11 +304,12 @@ function PickStep({ onPick, busy }: { onPick: () => void; busy: boolean }) {
           </Text>
         </View>
         <Text variant="bodyMedium" style={muted(theme)}>
-          Download your statement from net banking as Excel (.xls / .xlsx) or CSV, then pick it here. The file is read on this phone;
-          nothing is uploaded unless you choose to ask the AI assistant about an unusual file.
+          Pick the statement from your bank, in any format: PDF (including password-protected e-statements), Excel (.xls / .xlsx)
+          or CSV. The file is read on this phone; nothing is uploaded unless you choose to ask the AI assistant about an unusual file.
         </Text>
         <View style={{ gap: 6 }}>
           {[
+            ['file-pdf-box', 'PDF statements: columns are rebuilt from the page, wrapped narrations joined, locked PDFs opened with your password.'],
             ['table-search', 'Any layout: title lines, odd column names and formats are worked out and checked against the balance.'],
             ['robot-outline', 'Unusual file? Ask AI (Gemini, Claude, free models…) to read the columns. Remembered for each bank.'],
             ['shape-outline', 'Categories are suggested from your own history and common merchants.'],
@@ -258,7 +328,7 @@ function PickStep({ onPick, busy }: { onPick: () => void; busy: boolean }) {
           Choose statement file
         </Button>
         <Text variant="bodySmall" style={muted(theme)}>
-          PDF statements can’t be read. Most banks offer Excel or CSV under “Download statement”.
+          Scanned (photo) PDFs have no text to read; download the statement again from net banking instead.
         </Text>
       </Card>
     </ScrollView>

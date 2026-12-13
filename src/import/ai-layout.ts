@@ -31,6 +31,8 @@ export interface AiLayoutResult {
 
 const PERSONAL = /\b(name|customer|holder|address|addr|email|e-mail|mobile|phone|contact|nominee|pan|aadhaar|dob|birth|city|pin\s*code|branch\s*address)\b/i;
 
+const STATEMENT_WORDS = /\b(statement|account|a\/c|bank|period|summary|savings|current|transactions?|details|credit card|card)\b/i;
+
 const isDateCell = (v: string) => /\d/.test(v) && (parseDate(v, 'DMY') !== null || parseDate(v, 'MDY') !== null);
 
 /** An amount ("1,23,456.78", "-450", "15.000,00 Cr"), not an account or reference number that happens to be digits. */
@@ -69,8 +71,9 @@ export function buildSample(table: Table): { text: string; rows: number; width: 
     const filled = row.filter(Boolean).length;
     let cells: string[];
     if (r < start && filled <= 2) {
-      // Title and account-detail lines: only their shape matters. Words like "Statement" or "Account" are kept.
-      cells = row.map((c) => (c ? (/^[a-z\s.:/-]{2,30}$/i.test(c) && !PERSONAL.test(c) ? c : '[text]') : ''));
+      // Title and account-detail lines: only their shape matters. Wording like "Statement of account" is kept;
+      // anything else (a name or address on its own line, as PDF statements print them) is hidden.
+      cells = row.map((c) => (c ? (/^[a-z\s.:/-]{2,30}$/i.test(c) && STATEMENT_WORDS.test(c) && !PERSONAL.test(c) ? c : '[text]') : ''));
     } else {
       cells = row.map((c, i) => (i > 0 && PERSONAL.test(row[i - 1] ?? '') && r < start ? '[hidden]' : maskCell(c, decimal)));
     }
@@ -80,7 +83,7 @@ export function buildSample(table: Table): { text: string; rows: number; width: 
   return { text: lines.join('\n'), rows: end, width };
 }
 
-const SYSTEM = `You read the layout of bank, credit card and wallet statements exported as CSV or Excel, mostly from Indian banks but from anywhere.
+const SYSTEM = `You read the layout of bank, credit card and wallet statements exported as CSV or Excel or read from a PDF (rebuilt into rows and columns from where the text sits on the page), mostly from Indian banks but from anywhere.
 You get the first rows of a file as numbered lines: "<row number>: [cells as a JSON array]". Column numbers are 0-based positions in that array.
 Personal details are masked with # or [hidden]; ignore that.
 Work out:

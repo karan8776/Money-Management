@@ -13,6 +13,21 @@ Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.,Closing Balance
 03/11/26,NEFT CR-ACME-SALARY,CITIN26120212345,,50000.00,62000.00`;
 const table = readTable(utf8Encode(csv), 'statement.csv');
 
+describe('what is sent to the AI from a PDF statement', () => {
+  it('hides a name printed on its own line', () => {
+    const t = readTable(
+      utf8Encode(`Statement of Account,,,
+MR RAHUL VERMA,,,
+Date,Narration,Withdrawal,Balance
+02/11/26,UPI-SWIGGY,450.00,12000.00
+03/11/26,UPI-ZOMATO,250.00,11750.00`),
+    );
+    const prompt = buildAiPrompt(t, {});
+    expect(prompt).not.toContain('RAHUL');
+    expect(prompt).toContain('Statement of Account');
+  });
+});
+
 describe('what is sent to the AI', () => {
   it('masks numbers, emails and UPI ids but keeps dates and amounts', () => {
     expect(maskCell('UPI-SWIGGY-swiggy@ybl-634512345678')).toBe('UPI-SWIGGY-xx@xx-############');

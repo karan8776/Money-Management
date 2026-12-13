@@ -86,9 +86,12 @@ export function saveLayout(store: Store, saved: SavedLayout): void {
   store.setFamilySetting(layoutKey(saved.signature), saved);
 }
 
-/** Reads a statement file and works out its layout, using one saved for this bank when the header matches. */
-export function openStatement(store: Store, bytes: Uint8Array, fileName: string): OpenedStatement {
-  const table = readTable(bytes, fileName);
+/**
+ * Reads a statement file and works out its layout, using one saved for this bank when the header matches.
+ * A locked PDF throws PasswordError (from '@/import/pdf') until the right `password` is given.
+ */
+export function openStatement(store: Store, bytes: Uint8Array, fileName: string, password?: string): OpenedStatement {
+  const table = readTable(bytes, fileName, { password });
   if (!table.length) throw new Error('This file is empty.');
   const saved = new Map(savedLayouts(store).map((s) => [s.signature, s]));
 
