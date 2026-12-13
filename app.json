@@ -27,7 +27,9 @@
       "permissions": [
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "READ_SMS",
+        "RECEIVE_SMS"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",

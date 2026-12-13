@@ -28,10 +28,13 @@ src/
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing;
               bank / card / UPI SMS parsing (sms.ts)
-  platform/   device glue: secure storage, files/share sheet, reminders, lock, startup tasks
+  platform/   device glue: secure storage, files/share sheet, reminders, lock, startup tasks, bank SMS reading (sms.ts)
   ui/         theme, shared components, charts, React hooks (useQuery, useStore)
   seed/       default Indian categories and account types
 drizzle/      generated SQL migrations
+modules/
+  sms-inbox/  local Expo module (Kotlin, Android only): reads the SMS inbox, passes new SMS to JS while the app is
+              open, and posts a "tap to review" notification for bank SMS that arrive while it is closed
 ```
 
 `domain/`, `db/`, `repos/`, `sync/` and `backup/` do not import React Native, so they are unit-tested on Node.
@@ -72,6 +75,23 @@ Phone-only tables:
 - `crdt_fields`: the newest value and timestamp of every synced field.
 - `sync_peers`: what each partner phone has already seen.
 - `device_kv`: device settings such as lock, hide amounts, node id and which member is "me".
+- `sms_inbox`: bank SMS read by auto-capture (sender, text, when it arrived, `pending` / `auto` / `added` /
+  `dismissed`, the transaction it became). Never synced or backed up; only the transactions are. The id is a hash of
+  the text, so an SMS seen live and again in an inbox read is kept once. Resolved rows are deleted after 60 days.
+
+### Bank SMS auto-capture
+
+1. The native module reads the inbox from the last read on (`smsScannedTo` in `device_kv`), keeping only alphanumeric
+   senders ("VM-HDFCBK"): messages from phone numbers never reach JavaScript. It reads on app start, each time the app
+   comes to the front, and takes new SMS live while the app is open.
+2. `repos/sms-inbox.ts` keeps the ones `parseBankMessage` reads as transactions and runs them through the same review
+   as pasted text (`previewMessages`). A message without a date of its own gets the day it arrived.
+3. With "add sure ones automatically" on, a message is added without a review when the parse is complete, its account
+   was chosen for those digits before (or is named with them), it has a category (or the other account of a transfer),
+   and it is not a transaction already entered (`isSure`). Messages from before auto-capture was turned on always wait
+   for a review, so an opening balance that already includes them isn't counted twice.
+4. When the app is closed, a manifest receiver posts one notification for bank transactions; tapping it opens
+   `familymoney://sms`. With "hide amounts" on, the notification doesn't show the message.
 
 ## Sync design
 

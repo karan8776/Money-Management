@@ -1,0 +1,6 @@
+{
+  "name": "sms-inbox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reads bank SMS from the Android inbox and as they arrive (local Expo module)."
+}

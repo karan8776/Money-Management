@@ -5,7 +5,7 @@ import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlit
  *  - Synced family data (members, accounts, ...). Every write goes through the
  *    Store so it is recorded field-by-field in `crdt_fields` and can be merged
  *    with the partner's phone. Rows are never hard-deleted; `deleted` is a tombstone.
- *  - Phone-only bookkeeping (crdt_fields, sync_peers, device_kv).
+ *  - Phone-only bookkeeping (crdt_fields, sync_peers, device_kv, sms_inbox).
  *
  * Money columns are integer paise. Dates are "YYYY-MM-DD" text.
  */
@@ -276,6 +276,32 @@ export const deviceKv = sqliteTable('device_kv', {
   value: text('value').notNull(),
 });
 
+export type SmsInboxStatus = 'pending' | 'auto' | 'added' | 'dismissed';
+
+/**
+ * Bank / card / UPI messages read from this phone's SMS inbox (Android). Never synced
+ * or backed up: only the transactions made from them are. id = hash of the message
+ * text, so the same SMS seen live and again in an inbox scan is kept once.
+ */
+export const smsInbox = sqliteTable(
+  'sms_inbox',
+  {
+    id: text('id').primaryKey(),
+    /** Sender id, e.g. "VM-HDFCBK". */
+    sender: text('sender').notNull(),
+    body: text('body').notNull(),
+    /** When the phone received it (ms since epoch). */
+    receivedAt: integer('received_at').notNull(),
+    /** pending = to review; auto = added without review; added = added after review (or before); dismissed. */
+    status: text('status').$type<SmsInboxStatus>().notNull().default('pending'),
+    /** The transaction it became. */
+    txId: text('tx_id'),
+    /** When the status last changed (ms), for clearing out old messages. */
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('sms_inbox_status_idx').on(t.status, t.receivedAt)],
+);
+
 export const syncedTables = {
   members,
   accounts,
@@ -302,3 +328,4 @@ export type Valuation = typeof valuations.$inferSelect;
 export type Goal = typeof goals.$inferSelect;
 export type GoalContribution = typeof goalContributions.$inferSelect;
 export type Policy = typeof policies.$inferSelect;
+export type SmsInboxRow = typeof smsInbox.$inferSelect;

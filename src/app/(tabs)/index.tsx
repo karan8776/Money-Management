@@ -13,6 +13,7 @@ import { cashFlow, type CashFlow } from '@/repos/forecast';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { healthReport } from '@/repos/health';
 import { insightsFeed } from '@/repos/insights';
+import { pendingCount } from '@/repos/sms-inbox';
 import { taxNudge, type TaxNudge } from '@/repos/tax';
 import { DEVICE, listMembers, monthStartDay, SETTINGS } from '@/repos/setup';
 import { accountIcon } from '@/seed/defaults';
@@ -53,6 +54,7 @@ export default function Home() {
     },
     [offset, d.period],
   );
+  const smsPending = useQuery(pendingCount);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const overall = d.budgets.find((b) => b.budget.categoryId === null);
@@ -95,6 +97,18 @@ export default function Home() {
             ? 'Your data lives only on this phone. Save an encrypted backup somewhere safe (Drive, email, computer).'
             : `Last backup was ${backupDays} days ago. Save a fresh one so nothing is lost if the phone is.`}
         </Banner>
+
+        {smsPending && offset === 0 ? (
+          <TouchableRipple onPress={() => router.push('/sms')} style={{ borderRadius: 20 }} accessibilityLabel="Bank SMS to review">
+            <Card style={styles.smsCard}>
+              <Icon name="message-badge-outline" color={theme.colors.primary} />
+              <Text variant="bodyMedium" style={{ flex: 1, fontWeight: '600' }}>
+                {`${smsPending} bank SMS to review`}
+              </Text>
+              <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
+            </Card>
+          </TouchableRipple>
+        ) : null}
 
         {/* Period switcher + hero */}
         <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
@@ -489,6 +503,7 @@ function HeroStat({ label, value, color }: { label: string; value: number; color
 const REVIEW_CARD_DAYS = 10;
 
 const styles = StyleSheet.create({
+  smsCard: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   screen: { padding: 16, gap: 12, paddingBottom: 120 },
   header: { flexDirection: 'row', alignItems: 'center' },
   periodRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: -8, marginHorizontal: -8 },

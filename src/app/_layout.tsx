@@ -1,18 +1,19 @@
 import '@/lib/polyfills';
 
-import { Stack, ThemeProvider } from 'expo-router';
+import { router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { AppState, StyleSheet, useColorScheme, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { ActivityIndicator, Button, PaperProvider, Text } from 'react-native-paper';
+import { ActivityIndicator, Button, PaperProvider, Snackbar, Text } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { openStore } from '@/db/client';
 import type { Store } from '@/db/store';
 import { unlock } from '@/platform/lock';
 import { configureNotificationHandler } from '@/platform/reminders';
+import { startSmsWatcher } from '@/platform/sms';
 import { runStartupTasks } from '@/platform/startup';
 import { DEVICE, isOnboarded } from '@/repos/setup';
 import { Icon } from '@/ui/components';
@@ -68,6 +69,7 @@ export default function RootLayout() {
                     <Stack.Screen name="onboarding" options={{ headerShown: false }} />
                     <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Add transaction' }} />
                   </Stack>
+                  <SmsCaptured store={store} />
                 </LockGate>
               </StoreProvider>
             )}
@@ -80,6 +82,26 @@ export default function RootLayout() {
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <View style={styles.centered}>{children}</View>;
+}
+
+/** Bank SMS that arrive while the app is open, and on returning to it: a short note of what was captured. */
+function SmsCaptured({ store }: { store: Store }) {
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(
+    () =>
+      startSmsWatcher(store, ({ kept, autoAdded }) => {
+        const waiting = kept - autoAdded;
+        setNote(
+          [autoAdded ? `Added ${autoAdded} from bank SMS` : '', waiting ? `${waiting} bank SMS to review` : ''].filter(Boolean).join(' · '),
+        );
+      }),
+    [store],
+  );
+  return (
+    <Snackbar visible={!!note} onDismiss={() => setNote(null)} duration={4000} action={{ label: 'Open', onPress: () => router.push('/sms') }}>
+      {note ?? ''}
+    </Snackbar>
+  );
 }
 
 /** Asks for fingerprint / PIN when the app lock is on: at start and after time in the background. */

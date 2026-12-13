@@ -330,6 +330,13 @@ export class Store {
     this.writeLocal('family_settings', key, { value: JSON.stringify(value), deleted: false });
   }
 
+  /** Writes to phone-only tables (never synced), with a change notification. */
+  writePhoneOnly<T>(fn: (db: Db) => T): T {
+    const result = fn(this.q);
+    this.notify();
+    return result;
+  }
+
   getDevice(key: string): string | null {
     return this.q.select({ value: deviceKv.value }).from(deviceKv).where(eq(deviceKv.key, key)).get()?.value ?? null;
   }
@@ -346,7 +353,7 @@ export class Store {
   }
 }
 
-const PHONE_ONLY_TABLES = new Set(['crdt_fields', 'sync_peers', 'device_kv']);
+const PHONE_ONLY_TABLES = new Set(['crdt_fields', 'sync_peers', 'device_kv', 'sms_inbox']);
 
 function isKnownTable(t: string): t is SyncedTableName {
   return Object.prototype.hasOwnProperty.call(syncedTables, t);

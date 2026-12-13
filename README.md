@@ -17,6 +17,9 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   records, what's still worth investing before 31 March, and tax still to pay against TDS.
 - **Insights feed.** A month-in-review with three things to do, weekend vs weekday spending, the shops that take the
   most, raises that get spent (lifestyle creep), and subscriptions to keep or cancel.
+- **Bank SMS auto-capture (Android).** Bank, card and UPI SMS are read as they arrive (and, if you want, the last 30
+  days or 6 months). Clear ones are added by themselves; unsure ones wait in a short review list, with a notification
+  when the app is closed. Only bank senders are read, and messages never leave the phone.
 - **Add from SMS.** Paste bank, card or UPI messages and they become transactions after a quick check: amount, payee,
   account (from its last digits), category and date filled in, OTPs and offers skipped, duplicates caught.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.
@@ -49,6 +52,10 @@ Install Android Studio (with an SDK), connect the phone with USB debugging on, t
 npm install
 npx expo run:android --variant release
 ```
+
+SMS auto-capture asks for the SMS permission. Google Play Protect can block an APK that asks for SMS access when it is
+installed from a browser, WhatsApp or a file manager; if that happens, choose "More details → Install anyway", or
+install over USB with `adb install app.apk`. It does not work in Expo Go.
 
 ### Updating later
 

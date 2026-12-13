@@ -20,7 +20,7 @@ Offline has four weaknesses. Here is how the app handles each:
 |---|---|
 | Two phones must agree | Every change is recorded per field with a hybrid clock and merged without conflicts (see [ARCHITECTURE.md](ARCHITECTURE.md)). Each phone is also a live copy of the other. |
 | Lost/broken phone = lost data | Encrypted backup file (save to Drive/email/computer), a "last backup" warning on Home, and a weekly automatic backup inside the app. |
-| No bank feeds or live prices | Bank statements (Excel/CSV) can be imported today; Phase 2 adds reading bank/UPI SMS on Android. Investment values are entered or imported. An optional NAV refresh (Phase 3) stays **off by default**. |
+| No bank feeds or live prices | Bank statements (Excel/CSV) can be imported, and bank/UPI SMS are read automatically on Android. Investment values are entered or imported. An optional NAV refresh (Phase 3) stays **off by default**. |
 | No cloud AI | Insights are deterministic rules computed on the phone. On-device AI is optional, for phones that support it (Phase 4). |
 
 ## Phase 1 — MVP ✅ (built)
@@ -133,9 +133,15 @@ Offline has four weaknesses. Here is how the app handles each:
     A statement imported later recognizes SMS entries the same way.
   - **Open with a link**: `familymoney://import/text?text=<message>` opens the review with the text filled in, so an
     automation app (Android) or a Shortcut (iPhone) can pass messages on. You still confirm each one.
-- **Bank / UPI / card SMS auto-capture** (next):
-  - A small Kotlin Expo module listens for new SMS and does a one-time scan of the last 6 months, using the parser above.
-  - A **"review detected transactions"** inbox; high-confidence items can be auto-accepted.
+- **Bank / UPI / card SMS auto-capture** ✅ (built; More → Bank SMS auto-capture, Android app only):
+  - A local Kotlin Expo module (`modules/sms-inbox`) reads new SMS and, when turning it on, optionally the last 30 days or
+    6 months. Only bank senders (alphanumeric ids like VM-HDFCBK) are read; messages from people never are.
+  - **Sure messages are added by themselves** (all parts read, account known for those digits, category found, not a
+    duplicate); the rest wait in a **review list**. Older messages read at setup always wait for a review. Can be
+    switched to "review everything".
+  - A notification when a bank SMS arrives while the app is closed (the text is hidden when "hide amounts" is on); a
+    note in the app when one arrives while it is open; a "to review" card on Home.
+  - Everything stays on the phone: SMS text is kept only in a phone-only table, never synced or backed up.
 - **Smarter categorization**: merchant/VPA → category rules created automatically from your corrections, plus a small on-device classifier (naive Bayes on merchant tokens).
 - **One-tap Wi-Fi sync**: pair once by QR code, then the phones exchange the same encrypted change sets directly over home Wi-Fi.
 - **Subscription & recurring detection**: "You pay ₹649 to Netflix every month. Track it?"
@@ -252,6 +258,6 @@ Offline has four weaknesses. Here is how the app handles each:
 ## Risks & notes
 
 - **Keep the APK signing key safe.** An update must be signed with the same key, or Android refuses to install it; uninstalling to get around that deletes the app's data. Builds made with EAS keep the key for you.
-- **SMS permission (Phase 2):** Google Play Protect in India can block apps that request SMS permissions when they are installed from a browser, WhatsApp or a file manager. Install those builds over USB (`adb install`) or through Android developer verification.
+- **SMS permission:** Google Play Protect in India can block apps that request SMS permissions when they are installed from a browser, WhatsApp or a file manager. Install those builds over USB (`adb install`) or through Android developer verification.
 - **Data safety is your job in a local-first app.** Back up regularly to somewhere other than the phone.
 - Insights and calculators are general education, **not** SEBI-registered investment advice. Return assumptions (default 12%) are editable.

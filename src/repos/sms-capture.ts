@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 
 import { accounts, type Account, type TxKind } from '@/db/schema';
 import type { Store } from '@/db/store';
-import { daysBetween, today, type ISODate } from '@/domain/dates';
-import { parseMessages, type BankMessage, type Instrument, type SkipReason } from '@/import/sms';
+import { addDays, daysBetween, today, type ISODate } from '@/domain/dates';
+import { parseBankMessage, splitMessages, type BankMessage, type Instrument, type SkipReason } from '@/import/sms';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
 import { DEVICE, listAccounts } from './setup';
@@ -25,6 +25,8 @@ export type CaptureStatus = 'new' | 'added' | 'duplicate';
 export interface CaptureItem {
   /** Transaction id this message will get (derived from its content). */
   id: string;
+  /** The input's key (the SMS inbox row it came from). */
+  key?: string;
   message: BankMessage;
   date: ISODate;
   /** null = no account matched; the user must pick one. */
@@ -44,7 +46,7 @@ export interface CaptureItem {
 
 export interface CapturePreview {
   items: CaptureItem[];
-  skipped: { text: string; reason: SkipReason }[];
+  skipped: { text: string; reason: SkipReason; key?: string }[];
 }
 
 const hash = (s: string, len = 16) => toHex(sha256(utf8Encode(s))).slice(0, len);
@@ -98,21 +100,47 @@ function classify(store: Store, m: BankMessage, merchant: string, accountId: str
 
 /** Reads pasted text into a review list: skipped messages with reasons, and transactions with suggestions and duplicate checks. */
 export function previewText(store: Store, text: string, on: ISODate = today()): CapturePreview {
+  return previewMessages(
+    store,
+    splitMessages(text).map((t) => ({ text: t })),
+    on,
+  );
+}
+
+/** One message to read: pasted text, or an SMS from the phone's inbox. */
+export interface MessageInput {
+  text: string;
+  /** The day the phone received it (inbox messages): used when the message has no date of its own. */
+  receivedOn?: ISODate;
+  /** Caller's key for it (the inbox row), carried to its item. */
+  key?: string;
+}
+
+/** A date in a message is kept if it is close before the day it arrived; otherwise it is a misread. */
+function dateFor(m: BankMessage, receivedOn: ISODate | undefined, on: ISODate): ISODate {
+  if (!receivedOn) return m.date && m.date <= on ? m.date : on;
+  if (m.date && m.date <= addDays(receivedOn, 1) && m.date >= addDays(receivedOn, -31)) return m.date;
+  return receivedOn;
+}
+
+/** Reads messages into a review list. */
+export function previewMessages(store: Store, inputs: MessageInput[], on: ISODate = today()): CapturePreview {
   const accs = listAccounts(store);
   const skipped: CapturePreview['skipped'] = [];
   const seen = new Map<string, number>();
   const items: CaptureItem[] = [];
 
-  for (const r of parseMessages(text)) {
+  for (const input of inputs) {
+    const r = parseBankMessage(input.text);
     if (!r.ok) {
-      skipped.push({ text: r.text, reason: r.reason });
+      skipped.push({ text: r.text, reason: r.reason, key: input.key });
       continue;
     }
     const m = r.message;
-    // A date after today is a misread (or a month/day mix-up): use today.
-    const date = m.date && m.date <= on ? m.date : on;
+    const date = dateFor(m, input.receivedOn, on);
     const ref = m.reference ?? m.text.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    const base = `${m.bank.toLowerCase()}|${m.last4 ?? ''}|${m.date ?? ''}|${m.amount}|${m.direction}|${ref}`;
+    // A message without a date of its own is told apart by the day it arrived (inbox messages only).
+    const base = `${m.bank.toLowerCase()}|${m.last4 ?? ''}|${m.date ?? input.receivedOn ?? ''}|${m.amount}|${m.direction}|${ref}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     const { accountId, sure } = matchAccount(store, m, accs);
@@ -125,6 +153,7 @@ export function previewText(store: Store, text: string, on: ISODate = today()): 
         })();
     items.push({
       id: `sms-${hash(`${base}|${n}`, 24)}`,
+      key: input.key,
       message: m,
       date,
       accountId,
@@ -136,6 +165,21 @@ export function previewText(store: Store, text: string, on: ISODate = today()): 
     });
   }
   return { items: checkDuplicates(store, items), skipped };
+}
+
+/**
+ * Sure enough to add without a review: every part of the message was read, its account
+ * was chosen for these digits before (or is named with them), it has a category (or the
+ * other account of a transfer), and it isn't a transaction already entered.
+ */
+export function isSure(item: CaptureItem): boolean {
+  return (
+    item.status === 'new' &&
+    !!item.accountId &&
+    item.accountSure &&
+    item.message.confidence === 'high' &&
+    (item.kind === 'transfer' ? !!item.counterAccountId : !!item.categoryId)
+  );
 }
 
 /** The same message pointed at another account: kind, category and duplicate check are worked out again. */

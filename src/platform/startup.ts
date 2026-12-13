@@ -7,12 +7,15 @@ import { buildBackup, deviceName } from '@/sync/family-sync';
 import { getFamilyKey } from './family-key';
 import { timestampForFile, writePrivateFile } from './files';
 import { rescheduleReminders } from './reminders';
+import { scanSmsInbox } from './sms';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
-/** Housekeeping on every app start: post due recurring items, reminders, weekly auto-backup. */
+/** Housekeeping on every app start: post due recurring items, read new bank SMS, reminders, weekly auto-backup. */
 export async function runStartupTasks(store: Store): Promise<{ posted: number }> {
   const posted = postDueRecurring(store, today());
+  // Not awaited: reading the SMS inbox shouldn't hold the splash screen.
+  scanSmsInbox(store).catch(() => undefined);
   await rescheduleReminders(store).catch(() => 0);
   await autoBackup(store).catch(() => undefined);
   return { posted };

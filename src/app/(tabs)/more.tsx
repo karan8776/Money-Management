@@ -7,11 +7,13 @@ import { Card, Icon, muted } from '@/ui/components';
 import { useQuery } from '@/ui/data';
 import { listPeers } from '@/sync/family-sync';
 import { daysSinceBackup } from '@/platform/startup';
+import { captureSettings, pendingCount } from '@/repos/sms-inbox';
 
 export default function More() {
   const theme = useTheme();
   const peers = useQuery(listPeers);
   const backupDays = useQuery(daysSinceBackup);
+  const sms = useQuery((s) => ({ on: captureSettings(s).enabled, pending: pendingCount(s) }));
 
   const item = (title: string, description: string, icon: string, href: Href) => (
     <List.Item
@@ -76,6 +78,12 @@ export default function More() {
           backupDays === null ? 'Not backed up yet' : `Last backup ${backupDays === 0 ? 'today' : `${backupDays} days ago`}`,
           'backup-restore',
           '/settings/backup',
+        )}
+        {item(
+          'Bank SMS auto-capture',
+          !sms.on ? 'Off · add spends from bank SMS automatically' : sms.pending ? `${sms.pending} to review` : 'On',
+          'message-badge-outline',
+          '/sms',
         )}
         {item('Add from SMS', 'Paste bank, card or UPI messages', 'message-text-outline', '/import/text')}
         {item('Import bank statement', 'Excel or CSV from net banking', 'bank-transfer-in', '/import/statement')}
