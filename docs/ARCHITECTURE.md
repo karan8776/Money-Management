@@ -19,10 +19,11 @@ src/
   app/        screens (Expo Router). (tabs)/ = Home, Activity, Budgets, More
   domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation,
               loans (EMI, amortization, prepayment, avalanche/snowball), calculators, health score, insurance premiums,
-              spending patterns (weekends, merchants, lifestyle creep, subscriptions) and the month in review
+              spending patterns (weekends, merchants, lifestyle creep, subscriptions), the month in review and the
+              cash-flow forecast
   db/         schema, Store (the single write path), client (opens the encrypted DB)
   repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts,
-              insurance, health score, insights feed
+              insurance, health score, insights feed, cash-flow forecast
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing

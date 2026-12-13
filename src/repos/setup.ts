@@ -17,6 +17,8 @@ export const SETTINGS = {
   familyName: 'familyName',
   monthStartDay: 'monthStartDay',
   assumedReturn: 'assumedReturnPct',
+  /** Cash-flow forecast: what should be left at month end, in paise; null = what the month started with. */
+  forecastKeep: 'forecastKeep',
 } as const;
 
 /** Device-only keys. */

@@ -35,7 +35,7 @@ export const PATTERN_DAYS = 90;
  * Regular commitments, left out of "everyday" spending: they are paid on a fixed day
  * and say nothing about habits.
  */
-const FIXED_CATEGORIES = new Set([
+export const FIXED_CATEGORIES = new Set([
   'cat-rent',
   'cat-emi',
   'cat-insurance',
@@ -49,7 +49,7 @@ const FIXED_CATEGORIES = new Set([
 const SUBSCRIPTIONS_CATEGORY = 'cat-subscriptions';
 const REVIEW_PREFIX = 'subReview-';
 
-function topLevel(cats: Map<string, Category>, id: string | null): Category | undefined {
+export function topLevel(cats: Map<string, Category>, id: string | null): Category | undefined {
   let c = id ? cats.get(id) : undefined;
   if (c?.parentId && cats.get(c.parentId)) c = cats.get(c.parentId);
   return c;

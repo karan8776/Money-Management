@@ -102,8 +102,8 @@ export function thin<T>(xs: T[], max = 12): T[] {
   return Array.from({ length: max }, (_, i) => xs[Math.round(i * step)]);
 }
 
-/** Net worth over time, zoomed to its range so changes are visible. */
-export function NetWorthLine({ data, width }: { data: { label: string; value: number }[]; width: number }) {
+/** A value over time (net worth, a loan, the forecast balance), zoomed to its range so changes are visible. */
+export function NetWorthLine({ data, width, points = true }: { data: { label: string; value: number }[]; width: number; points?: boolean }) {
   const theme = useTheme();
   const hidden = useHideAmounts();
   const values = data.map((d) => d.value / 100);
@@ -128,6 +128,7 @@ export function NetWorthLine({ data, width }: { data: { label: string; value: nu
         endOpacity={0.02}
         dataPointsColor={theme.colors.primary}
         dataPointsRadius={3}
+        hideDataPoints={!points}
         hideRules
         noOfSections={3}
         yAxisOffset={offset}

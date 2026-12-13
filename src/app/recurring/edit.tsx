@@ -27,7 +27,8 @@ const TEMPLATES: { name: string; kind: TxKind; category: string; day?: number }[
 export default function EditRecurring() {
   const store = useStore();
   const theme = useTheme();
-  const { id, loanId } = useLocalSearchParams<{ id?: string; loanId?: string }>();
+  // `name` and `categoryId` prefill a new rule (e.g. from the cash-flow forecast's "add rent as a bill").
+  const { id, loanId, ...prefill } = useLocalSearchParams<{ id?: string; loanId?: string; name?: string; categoryId?: string }>();
   const existing = id ? listRecurring(store).find((r) => r.id === id) : undefined;
   const accounts = useMemo(() => listAccounts(store), [store]);
   // Opened from a loan: an EMI transfer into it.
@@ -35,10 +36,10 @@ export default function EditRecurring() {
   const payFrom = accounts.find((a) => a.type === 'bank') ?? accounts.find((a) => a.id !== loanId);
   const members = useMemo(() => listMembers(store), [store]);
 
-  const [name, setName] = useState(existing?.name ?? (loan ? `${loan.name} EMI` : ''));
+  const [name, setName] = useState(existing?.name ?? (loan ? `${loan.name} EMI` : prefill.name ?? ''));
   const [kind, setKind] = useState<TxKind>(existing?.kind ?? (loan ? 'transfer' : 'expense'));
   const [amount, setAmount] = useState(existing ? paiseToInput(existing.amount) : loan?.emi ? paiseToInput(loan.emi) : '');
-  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
+  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? (loan ? null : prefill.categoryId ?? null));
   const [accountId, setAccountId] = useState(existing?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '');
   const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? loan?.id ?? null);
   const [memberId, setMemberId] = useState<string | null>(existing?.memberId ?? store.getDevice(DEVICE.meMemberId));

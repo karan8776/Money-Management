@@ -178,7 +178,23 @@ Offline has four weaknesses. Here is how the app handles each:
     subscriptions to check, saving more of a raise, the savings rate, weekends, a dominant merchant...). Each links to
     the screen that does it. Home shows a "review is ready" card for the first 10 days of a month until it is opened.
   - Insights now link to the screen that acts on them, and respect "hide amounts".
-- **Cash-flow forecast**: expected month-end balance from recurring items and your average daily spend, plus a "safe to spend today" figure.
+- **Cash-flow forecast** ✅ (built; More → Cash-flow forecast, and a card on Home):
+  - Follows **cash after card dues**: bank, cash and wallets less what is owed on cards. Paying a card bill or
+    withdrawing cash moves money inside it and changes nothing; salary, bills, EMIs and SIPs cross its edge.
+  - Runs to the last day of your month (the salary-day month when it doesn't start on the 1st).
+  - Counts each **recurring item on its date** (salary, rent, EMIs, SIPs, OTT...), future-dated entries you have already
+    made, and remind-only bills that are overdue (as due today, until "Mark paid").
+  - **Usual spending**: your day-to-day average over the last 90 days, from those accounts, without recurring items and
+    without one-off spends of ₹10,000 or more (rent, fees and EMIs paid by hand stay in, spread over the days). What
+    you've spent today comes out of today's share.
+  - Shows the **expected balance on the last day**, the **lowest point** and a day-by-day chart, with "how it adds up".
+  - **Safe to spend today**: the most you can spend each day so the money never runs out before income arrives and the
+    month ends with what you want to keep, less what you've spent today. "Keep at least" is **what the month started
+    with** (so spending comes from this month's income, not savings) or a fixed amount; synced. In the first month,
+    when the starting amount isn't known, it asks for an amount. With a monthly budget, the figure also stays within
+    it, counting the bills still to come.
+  - Warns when money may **run short** before the next income, or the month will end below the amount to keep.
+  - Rent, fees or EMIs paid by hand without a recurring bill are pointed out, with a button that opens a prefilled bill.
 - **Financial health score** ✅ (built, see below).
 - **Tax helper**: 80C/80D tracker (ELSS, PPF, EPF, LIC, health insurance) and an old vs new regime comparison. Rules live in a per-financial-year data file so they can be updated.
 - Optional, **off by default**: refresh mutual fund NAVs from AMFI's public file (the only network call the app would ever make).

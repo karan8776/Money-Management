@@ -9,6 +9,7 @@ import { formatINR } from '@/domain/money';
 import { daysElapsed, shiftPeriod } from '@/domain/period';
 import { daysSinceBackup } from '@/platform/startup';
 import { buildDashboard } from '@/repos/dashboard';
+import { cashFlow, type CashFlow } from '@/repos/forecast';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { healthReport } from '@/repos/health';
 import { insightsFeed } from '@/repos/insights';
@@ -39,6 +40,7 @@ export default function Home() {
   const goals = useQuery((s) => goalViews(s, today()).filter((v) => v.plan.status !== 'achieved'));
   const surplus = useQuery((s) => lastMonthSurplus(s, today()));
   const health = useQuery((s) => healthReport(s, today()));
+  const cash = useQuery((s) => (offset === 0 ? cashFlow(s, today()) : null), [offset]);
   const healthColor = useHealthColor();
   // Last month's review, for the first days of a new month until it is opened.
   const review = useQuery(
@@ -140,6 +142,9 @@ export default function Home() {
             </View>
           </View>
         </Card>
+
+        {/* Cash-flow forecast */}
+        {cash && (cash.historyDays > 0 || cash.events.length > 0) ? <ForecastCard cf={cash} /> : null}
 
         {/* Month in review */}
         {review ? (
@@ -386,6 +391,40 @@ export default function Home() {
       </ScrollView>
       <FAB icon="plus" label="Add" style={styles.fab} onPress={() => router.push('/add')} />
     </SafeAreaView>
+  );
+}
+
+function ForecastCard({ cf }: { cf: CashFlow }) {
+  const theme = useTheme();
+  const t = useTone();
+  const hidden = useHideAmounts();
+  const f = cf.forecast;
+  const last = formatDate(cf.lastDay, false);
+  const color = f.status === 'short' ? t.expense : f.status === 'tight' ? t.warning : theme.colors.primary;
+  const subtitle =
+    f.status === 'short'
+      ? `May run short around ${formatDate(f.lowest.date, false)}`
+      : f.safeToday !== null
+        ? `Expected on ${last}: ${hidden ? '₹ ••••' : formatINR(f.endBalance, { compact: true })}`
+        : 'Set what to keep at month end';
+  return (
+    <TouchableRipple onPress={() => router.push('/forecast')} style={{ borderRadius: 20 }} accessibilityLabel="Cash-flow forecast">
+      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: f.status === 'ok' ? theme.colors.outlineVariant : color }}>
+        <View style={[styles.insightIcon, { backgroundColor: `${color}1F` }]}>
+          <Icon name={f.status === 'short' ? 'alert-circle-outline' : 'wallet-outline'} color={color} size={22} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="labelLarge" style={muted(theme)}>
+            {f.safeToday !== null ? 'Safe to spend today' : `Expected on ${last}`}
+          </Text>
+          <Money value={f.safeToday ?? f.endBalance} variant="titleLarge" style={{ fontWeight: '800' }} />
+          <Text variant="bodySmall" style={[muted(theme), f.status !== 'ok' && { color }]} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </View>
+        <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
+      </Card>
+    </TouchableRipple>
   );
 }
 
