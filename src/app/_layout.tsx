@@ -4,9 +4,9 @@ import { router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState, StyleSheet, useColorScheme, View } from 'react-native';
+import { AppState, Modal, StyleSheet, useColorScheme, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { ActivityIndicator, Button, PaperProvider, Snackbar, Text } from 'react-native-paper';
+import { ActivityIndicator, Button, PaperProvider, Snackbar, Text, useTheme } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { openStore } from '@/db/client';
@@ -104,10 +104,15 @@ function SmsCaptured({ store }: { store: Store }) {
   );
 }
 
-/** Asks for fingerprint / PIN when the app lock is on: at start and after time in the background. */
+/**
+ * Asks for fingerprint / PIN when the app lock is on: at start and after time in the background.
+ * Once unlocked, the app stays mounted under the lock screen when it locks again, so work in progress
+ * (a review being checked, the AI assistant filling it in) is still there after unlocking.
+ */
 function LockGate({ store, children }: { store: Store; children: React.ReactNode }) {
   const enabled = store.getDevice(DEVICE.lockEnabled) === '1';
   const [locked, setLocked] = useState(enabled);
+  const [unlockedOnce, setUnlockedOnce] = useState(!enabled);
 
   useEffect(() => {
     let backgroundAt = 0;
@@ -120,19 +125,44 @@ function LockGate({ store, children }: { store: Store; children: React.ReactNode
     return () => sub.remove();
   }, [store]);
 
+  const tryUnlock = () =>
+    unlock().then((ok) => {
+      if (!ok) return;
+      setLocked(false);
+      setUnlockedOnce(true);
+    });
+
   useEffect(() => {
-    if (locked) unlock().then((ok) => ok && setLocked(false));
+    if (locked) tryUnlock();
   }, [locked]);
 
-  if (!locked) return <>{children}</>;
-  return (
+  const lockScreen = (
     <Centered>
       <Icon name="shield-lock-outline" size={48} />
       <Text variant="titleLarge">Family Money is locked</Text>
-      <Button mode="contained" onPress={() => unlock().then((ok) => ok && setLocked(false))}>
+      <Button mode="contained" onPress={tryUnlock}>
         Unlock
       </Button>
     </Centered>
+  );
+  if (!unlockedOnce) return lockScreen;
+  return (
+    <>
+      <View style={{ flex: 1 }} importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'} aria-hidden={locked}>
+        {children}
+      </View>
+      {locked ? <LockCover>{lockScreen}</LockCover> : null}
+    </>
+  );
+}
+
+/** Covers the whole app while it is locked, dialogs and notes included (a window of its own). */
+function LockCover({ children }: { children: React.ReactNode }) {
+  const theme = useTheme();
+  return (
+    <Modal visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => undefined}>
+      <View style={{ flex: 1, backgroundColor: theme.colors.background }}>{children}</View>
+    </Modal>
   );
 }
 

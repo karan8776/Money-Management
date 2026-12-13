@@ -233,6 +233,8 @@ export interface AiResult {
   failed: number;
   /** Why the last failure happened; null when every message got an answer. */
   error: string | null;
+  /** Stopped by the person (or by leaving the screen) before the end; `picks` has what came back so far. */
+  stopped?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -249,7 +251,7 @@ export async function suggestWithAi(
   items: AiSmsInput[],
   ctx: AiSmsContext,
   onProgress?: (p: AiProgress) => void,
-  opts: { retryWaitMs?: number } = {},
+  opts: { retryWaitMs?: number; signal?: AbortSignal } = {},
 ): Promise<AiResult> {
   const picks: AiPick[] = [];
   const queue: { from: number; size: number }[] = [];
@@ -260,6 +262,7 @@ export async function suggestWithAi(
   let error: string | null = null;
 
   while (queue.length) {
+    if (opts.signal?.aborted) return { picks, failed: 0, error: null, stopped: true };
     const chunk = queue.shift()!;
     const batch = items.slice(chunk.from, chunk.from + chunk.size);
     onProgress?.({ done, total: items.length });
@@ -284,6 +287,7 @@ export async function suggestWithAi(
           waits += 1;
           onProgress?.({ done, total: items.length, waiting: true });
           await sleep(opts.retryWaitMs ?? 30_000);
+          if (opts.signal?.aborted) return { picks, failed: 0, error: null, stopped: true };
           continue;
         }
         // A wrong key, an unknown model, or a limit that didn't lift: the rest would fail the same way.

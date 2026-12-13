@@ -1,0 +1,6 @@
+{
+  "name": "background-work",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keeps the app running while a long job finishes, with a progress notification (local Expo module)."
+}

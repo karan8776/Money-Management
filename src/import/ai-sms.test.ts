@@ -198,6 +198,25 @@ describe('sending in batches', () => {
     expect(bodies[1].generationConfig.thinkingConfig).toBeUndefined();
   });
 
+  it('stops between requests when asked, keeping what came back', async () => {
+    const { s, ctx } = family();
+    const many = Array.from({ length: 45 }, (_, i) => UPI.replace('450.00', `${100 + i}.00`)).join('\n\n');
+    const controller = new AbortController();
+    let calls = 0;
+    setFetch(async (_url, init) => {
+      calls += 1;
+      const prompt: string = JSON.parse(String(init?.body)).contents[0].parts[0].text;
+      const nums = [...prompt.matchAll(/^#(\d+) /gm)].map((m) => Number(m[1]));
+      controller.abort();
+      const text = JSON.stringify({ items: nums.map((n) => ({ n, payee: `Payee ${n}`, kind: 'expense' })) });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+    });
+    const r = await suggestWithAi({ provider: 'gemini', model: 'm' }, 'key', inputs(s, many).map(asInput), ctx, undefined, { signal: controller.signal });
+    expect(calls).toBe(1);
+    expect(r.stopped).toBe(true);
+    expect(r.picks).toHaveLength(20);
+  });
+
   it('returns what it has when a batch keeps failing', async () => {
     const { s, ctx } = family();
     setFetch(async () => new Response(JSON.stringify({ error: { message: 'bad key' } }), { status: 401 }));

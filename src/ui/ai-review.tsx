@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Dialog, Portal, ProgressBar, Snackbar, Text, useTheme } from 'react-native-paper';
 
@@ -8,6 +8,7 @@ import { activeAiConfig, getAiKey } from '@/ai/settings';
 import { AI_BATCH, buildSmsPrompt, suggestWithAi, type AiPick, type AiProgress } from '@/import/ai-sms';
 import { listAccounts, listCategories } from '@/repos/setup';
 import { needsAi, type CaptureItem } from '@/repos/sms-capture';
+import { runsInBackground, startBackgroundJob, type BackgroundJob } from '@/platform/background-work';
 import { Card, Icon, muted } from '@/ui/components';
 import { useStore } from '@/ui/data';
 
@@ -26,6 +27,18 @@ export function AiFixCard(props: {
   const [preview, setPreview] = useState<{ asked: CaptureItem[]; text: string } | null>(null);
   const [progress, setProgress] = useState<AiProgress | null>(null);
   const [message, setMessage] = useState<{ text: string; undo: boolean } | null>(null);
+  const [stopping, setStopping] = useState(false);
+  // The run in progress: stopped by the Stop button, or when the review screen closes (its list goes with it).
+  const run = useRef<{ controller: AbortController; job: BackgroundJob | null } | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      run.current?.controller.abort();
+      run.current?.job?.end();
+    };
+  }, []);
 
   const config = activeAiConfig(store);
   const pending = props.items.filter(needsAi);
@@ -41,21 +54,51 @@ export function AiFixCard(props: {
     if (!preview || !config) return;
     const { asked } = preview;
     setPreview(null);
+    setStopping(false);
     setProgress({ done: 0, total: asked.length });
+    const current: { controller: AbortController; job: BackgroundJob | null } = { controller: new AbortController(), job: null };
+    run.current = current;
+    const { signal } = current.controller;
     try {
-      const { picks, failed, error } = await suggestWithAi(config, await getAiKey(config.provider), asked.map(toInput), context(), setProgress);
+      // Keeps going with the screen off or in another app (Android), with progress in a notification.
+      current.job = await startBackgroundJob('Filling in bank messages with AI', `0 of ${asked.length} done`);
+      if (signal.aborted) return;
+      const onProgress = (p: AiProgress) => {
+        if (!mounted.current) return;
+        setProgress(p);
+        current.job?.update(p.waiting ? 'Free tier limit reached. Waiting, then going on…' : `${p.done} of ${p.total} done`, p.done, p.total);
+      };
+      const { picks, failed, error, stopped } = await suggestWithAi(config, await getAiKey(config.provider), asked.map(toInput), context(), onProgress, {
+        signal,
+      });
+      if (!mounted.current) return;
       if (picks.length) props.onPicks(asked, picks);
       const skipped = picks.filter((p) => p.skip).length;
       const summary = picks.length
         ? `AI filled in ${picks.length} of ${asked.length}${skipped ? ` · unticked ${skipped} that aren’t real payments` : ''}. Check them, then add.`
-        : 'The AI gave no suggestions.';
-      const rest = failed ? ` ${failed} got no answer: ${error} Tap Fix with AI again for those.` : error ? ` ${error}` : '';
+        : stopped
+          ? 'Stopped before the AI answered.'
+          : 'The AI gave no suggestions.';
+      const rest = stopped && picks.length ? ' Stopped early; tap Fix with AI for the rest.' : failed ? ` ${failed} got no answer: ${error} Tap Fix with AI again for those.` : error ? ` ${error}` : '';
       setMessage({ text: summary + rest, undo: picks.length > 0 });
+      current.job?.end(stopped ? undefined : { title: 'AI finished the bank messages', text: summary + rest });
     } catch (e) {
-      setMessage({ text: e instanceof Error ? e.message : String(e), undo: false });
+      const text = e instanceof Error ? e.message : String(e);
+      if (mounted.current) setMessage({ text, undo: false });
+      current.job?.end({ title: 'AI couldn’t fill in the bank messages', text });
     } finally {
-      setProgress(null);
+      current.job?.end();
+      if (run.current === current) run.current = null;
+      if (mounted.current) {
+        setProgress(null);
+        setStopping(false);
+      }
     }
+  };
+
+  const stop = () => {
+    setStopping(true);
+    run.current?.controller.abort();
   };
 
   const requests = preview ? Math.ceil(preview.asked.length / AI_BATCH) : 0;
@@ -73,10 +116,15 @@ export function AiFixCard(props: {
           <>
             <ProgressBar progress={progress.total ? progress.done / progress.total : 0} />
             <Text variant="bodySmall" style={muted(theme)}>
-              {progress.waiting
-                ? 'The free tier allows a few requests a minute. Waiting, then going on…'
-                : `${progress.done} of ${progress.total} done. Keep this screen open.`}
+              {stopping
+                ? 'Stopping after the current answer…'
+                : progress.waiting
+                  ? 'The free tier allows a few requests a minute. Waiting, then going on…'
+                  : `${progress.done} of ${progress.total} done. ${runsInBackground ? 'It keeps going if you lock the phone or switch apps.' : 'Keep this screen open.'}`}
             </Text>
+            <Button mode="text" icon="stop" onPress={stop} disabled={stopping} style={{ alignSelf: 'flex-start' }}>
+              Stop
+            </Button>
           </>
         ) : (
           <>
