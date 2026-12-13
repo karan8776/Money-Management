@@ -124,8 +124,78 @@ describe('sending in batches', () => {
     expect(r.error).toBeNull();
     expect(r.picks).toHaveLength(35);
     expect(r.picks[34]).toMatchObject({ index: 34, payee: 'Payee 35' });
-    expect(prompts[1]).toMatch(/^#31 /m);
+    expect(prompts[1]).toMatch(/^#21 /m);
     expect(steps).toContain(true);
+  });
+
+  it('splits a batch that times out and goes on with the rest', async () => {
+    const { s, ctx } = family();
+    const many = Array.from({ length: 45 }, (_, i) => UPI.replace('450.00', `${100 + i}.00`)).join('\n\n');
+    const items = inputs(s, many).map(asInput);
+    const sizes: number[] = [];
+    setFetch(async (_url, init) => {
+      const prompt: string = JSON.parse(String(init?.body)).contents[0].parts[0].text;
+      const nums = [...prompt.matchAll(/^#(\d+) /gm)].map((m) => Number(m[1]));
+      sizes.push(nums.length);
+      // The second batch of 20 (#21-#40) is too slow; halves of it are fine.
+      if (nums[0] === 21 && nums.length === 20) throw new Error('timed out');
+      const text = JSON.stringify({ items: nums.map((n) => ({ n, payee: `Payee ${n}`, kind: 'expense' })) });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+    });
+    const r = await suggestWithAi({ provider: 'gemini', model: 'gemini-flash-latest' }, 'key', items, ctx);
+    expect(sizes).toEqual([20, 20, 10, 10, 5]);
+    expect(r).toMatchObject({ failed: 0, error: null });
+    expect(r.picks).toHaveLength(45);
+  });
+
+  it('leaves out messages that keep failing and fills in the rest', async () => {
+    const { s, ctx } = family();
+    const many = Array.from({ length: 25 }, (_, i) => UPI.replace('450.00', `${100 + i}.00`)).join('\n\n');
+    const items = inputs(s, many).map(asInput);
+    setFetch(async (_url, init) => {
+      const prompt: string = JSON.parse(String(init?.body)).contents[0].parts[0].text;
+      const nums = [...prompt.matchAll(/^#(\d+) /gm)].map((m) => Number(m[1]));
+      if (nums.includes(3)) return new Response('{}', { status: 503 });
+      const text = JSON.stringify({ items: nums.map((n) => ({ n, payee: `Payee ${n}`, kind: 'expense' })) });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+    });
+    const r = await suggestWithAi({ provider: 'gemini', model: 'gemini-flash-latest' }, 'key', items, ctx);
+    // #1-#20, #1-#10 and #1-#5 fail; #6-#25 still get filled in.
+    expect(r.failed).toBe(5);
+    expect(r.error).toMatch(/busy/);
+    expect(r.picks.map((p) => p.index)).toEqual(Array.from({ length: 20 }, (_, i) => i + 5));
+  });
+
+  it('stops when the service keeps failing', async () => {
+    const { s, ctx } = family();
+    const many = Array.from({ length: 45 }, (_, i) => UPI.replace('450.00', `${100 + i}.00`)).join('\n\n');
+    let calls = 0;
+    setFetch(async () => {
+      calls += 1;
+      throw new Error('Network request failed');
+    });
+    const r = await suggestWithAi({ provider: 'gemini', model: 'gemini-flash-latest' }, 'key', inputs(s, many).map(asInput), ctx);
+    expect(calls).toBe(4);
+    expect(r.failed).toBe(45);
+    expect(r.error).toMatch(/Could not reach/);
+  });
+
+  it('asks Gemini to think briefly, and asks again without that if the model refuses it', async () => {
+    const { s, ctx } = family();
+    const bodies: { generationConfig: { thinkingConfig?: unknown } }[] = [];
+    setFetch(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      if (body.generationConfig.thinkingConfig) {
+        return new Response(JSON.stringify({ error: { message: 'Thinking is not supported by this model.' } }), { status: 400 });
+      }
+      const text = JSON.stringify({ items: [{ n: 1, payee: 'Shop', kind: 'expense' }] });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
+    });
+    const r = await suggestWithAi({ provider: 'gemini', model: 'gemini-2.0-flash' }, 'key', inputs(s, UPI).map(asInput), ctx);
+    expect(r.picks).toHaveLength(1);
+    expect(bodies[0].generationConfig.thinkingConfig).toEqual({ thinkingBudget: 512 });
+    expect(bodies[1].generationConfig.thinkingConfig).toBeUndefined();
   });
 
   it('returns what it has when a batch keeps failing', async () => {

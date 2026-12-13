@@ -17,8 +17,17 @@ import type { BankMessage } from './sms';
  * left out), and each message with account, card, reference and phone numbers masked and balances hidden.
  */
 
-/** Messages per request: small enough for free tiers, big enough to keep the number of requests low. */
-export const AI_BATCH = 30;
+/** Messages per request: small enough to come back quickly, big enough to keep the number of requests low on free tiers. */
+export const AI_BATCH = 20;
+/** A batch that times out is split in halves down to this size before giving up on it. */
+const MIN_BATCH = 5;
+/**
+ * Give up after this many requests fail one after another (the service is down, or the phone is offline).
+ * One more than it takes to split a batch down to MIN_BATCH, so a single message the model chokes on doesn't stop the rest.
+ */
+const MAX_FAILED_IN_A_ROW = 4;
+/** Twenty messages come back well within this; a request that takes longer is split instead of waited on. */
+const REQUEST_TIMEOUT_MS = 60_000;
 
 /** One message as the model sees it. */
 export interface AiSmsInput {
@@ -167,15 +176,15 @@ const ReplySchema = z.object({ items: z.array(z.unknown()) });
 export function parseSmsReply(reply: string, items: AiSmsInput[], ctx: AiSmsContext, from = 0): AiPick[] {
   const start = reply.indexOf('{');
   const end = reply.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new AiError('The AI reply had no suggestions in it. Try again or pick another model.');
+  if (start < 0 || end <= start) throw new AiError('The AI reply had no suggestions in it. Try again or pick another model.', undefined, true);
   let json: unknown;
   try {
     json = JSON.parse(reply.slice(start, end + 1));
   } catch {
-    throw new AiError('The AI reply was not valid JSON. Try again or pick another model.');
+    throw new AiError('The AI reply was not valid JSON. Try again or pick another model.', undefined, true);
   }
   const parsed = ReplySchema.safeParse(json);
-  if (!parsed.success) throw new AiError('The AI reply was not in the expected form. Try again or pick another model.');
+  if (!parsed.success) throw new AiError('The AI reply was not in the expected form. Try again or pick another model.', undefined, true);
 
   const refs = refsFor(ctx);
   const picks = new Map<number, AiPick>();
@@ -218,11 +227,21 @@ export interface AiProgress {
   waiting?: boolean;
 }
 
+export interface AiResult {
+  picks: AiPick[];
+  /** How many messages got no answer. */
+  failed: number;
+  /** Why the last failure happened; null when every message got an answer. */
+  error: string | null;
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Sends the messages in batches and returns every pick. A free tier's "too many requests" is waited out
- * (twice at most per batch); if a batch still fails, the picks so far are returned with the error.
+ * (twice at most per batch). A batch that times out or comes back garbled is split in halves and tried again;
+ * one that still fails is left out and the rest go on, so one slow answer doesn't stop the whole list.
+ * A problem that retrying can't fix (a wrong key, an unknown model) stops at once, with the picks so far.
  */
 export async function suggestWithAi(
   config: AiConfig,
@@ -231,27 +250,62 @@ export async function suggestWithAi(
   ctx: AiSmsContext,
   onProgress?: (p: AiProgress) => void,
   opts: { retryWaitMs?: number } = {},
-): Promise<{ picks: AiPick[]; error: string | null }> {
+): Promise<AiResult> {
   const picks: AiPick[] = [];
-  for (let from = 0; from < items.length; from += AI_BATCH) {
-    const batch = items.slice(from, from + AI_BATCH);
-    onProgress?.({ done: from, total: items.length });
-    for (let attempt = 0; ; attempt++) {
+  const queue: { from: number; size: number }[] = [];
+  for (let from = 0; from < items.length; from += AI_BATCH) queue.push({ from, size: Math.min(AI_BATCH, items.length - from) });
+  let done = 0;
+  let failed = 0;
+  let failedInARow = 0;
+  let error: string | null = null;
+
+  while (queue.length) {
+    const chunk = queue.shift()!;
+    const batch = items.slice(chunk.from, chunk.from + chunk.size);
+    onProgress?.({ done, total: items.length });
+    for (let waits = 0; ; ) {
       try {
-        const reply = await complete(config, apiKey, { system: SYSTEM, prompt: buildSmsPrompt(batch, ctx, from), json: true, maxTokens: 8000 });
-        picks.push(...parseSmsReply(reply, batch, ctx, from).map((p) => ({ ...p, index: p.index + from })));
+        const reply = await complete(config, apiKey, {
+          system: SYSTEM,
+          prompt: buildSmsPrompt(batch, ctx, chunk.from),
+          json: true,
+          quick: true,
+          maxTokens: 8000,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+        });
+        picks.push(...parseSmsReply(reply, batch, ctx, chunk.from).map((p) => ({ ...p, index: p.index + chunk.from })));
+        done += batch.length;
+        failedInARow = 0;
         break;
       } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
         const limited = e instanceof AiError && e.status === 429;
-        if (limited && attempt < 2) {
-          onProgress?.({ done: from, total: items.length, waiting: true });
+        if (limited && waits < 2) {
+          waits += 1;
+          onProgress?.({ done, total: items.length, waiting: true });
           await sleep(opts.retryWaitMs ?? 30_000);
           continue;
         }
-        return { picks, error: e instanceof Error ? e.message : String(e) };
+        // A wrong key, an unknown model, or a limit that didn't lift: the rest would fail the same way.
+        if (limited || !(e instanceof AiError && e.retryable)) {
+          return { picks, failed: failed + items.length - done, error: message };
+        }
+        error = message;
+        failedInARow += 1;
+        if (failedInARow >= MAX_FAILED_IN_A_ROW) {
+          return { picks, failed: failed + items.length - done, error };
+        }
+        if (batch.length > MIN_BATCH) {
+          const half = Math.ceil(batch.length / 2);
+          queue.unshift({ from: chunk.from, size: half }, { from: chunk.from + half, size: batch.length - half });
+        } else {
+          done += batch.length;
+          failed += batch.length;
+        }
+        break;
       }
     }
   }
   onProgress?.({ done: items.length, total: items.length });
-  return { picks, error: null };
+  return { picks, failed, error: failed ? error : null };
 }

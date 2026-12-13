@@ -110,6 +110,8 @@ export class AiError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** Worth trying again (maybe with less at once): a timeout, a dropped connection, a busy or rate-limited service, a garbled reply. */
+    readonly retryable = false,
   ) {
     super(message);
   }
@@ -123,6 +125,7 @@ export function setFetch(f: Fetch): void {
 }
 
 const TIMEOUT_MS = 90_000;
+const GEMINI_QUICK_THINKING = 512;
 
 function baseUrlOf(config: AiConfig): string {
   const p = preset(config.provider);
@@ -140,8 +143,8 @@ async function request(url: string, init: RequestInit & { timeoutMs?: number }):
   try {
     res = await fetchImpl(url, { ...init, signal: controller.signal });
   } catch (e) {
-    if (controller.signal.aborted) throw new AiError('The AI service took too long to answer. Try again.');
-    throw new AiError(`Could not reach the AI service. Check the internet connection. (${e instanceof Error ? e.message : String(e)})`);
+    if (controller.signal.aborted) throw new AiError('The AI service took too long to answer. Try again.', undefined, true);
+    throw new AiError(`Could not reach the AI service. Check the internet connection. (${e instanceof Error ? e.message : String(e)})`, undefined, true);
   } finally {
     clearTimeout(timer);
   }
@@ -152,7 +155,7 @@ async function request(url: string, init: RequestInit & { timeoutMs?: number }):
   } catch {
     body = null;
   }
-  if (!res.ok) throw new AiError(friendlyError(res.status, body, text), res.status);
+  if (!res.ok) throw new AiError(friendlyError(res.status, body, text), res.status, res.status === 429 || res.status >= 500);
   return body;
 }
 
@@ -162,6 +165,7 @@ function friendlyError(status: number, body: unknown, text: string): string {
   if (status === 429) return 'Too many requests for now (free tiers allow a few a minute). Wait a minute and try again.';
   if (status === 404) return `Model not found. Pick another model in Settings → AI assistant. ${detail}`.trim();
   if (status === 402) return `This model needs credit on your account. Pick a free model. ${detail}`.trim();
+  if (status === 503 || status === 529) return 'The AI service is busy right now. Try again in a minute.';
   return `AI service error ${status}: ${detail}`;
 }
 
@@ -180,6 +184,9 @@ export interface CompletionRequest {
   /** Ask for a JSON reply where the API supports it. */
   json?: boolean;
   maxTokens?: number;
+  /** Keep the model's hidden "thinking" short (Gemini), so a long list doesn't run past the time limit. */
+  quick?: boolean;
+  timeoutMs?: number;
 }
 
 /** Sends one prompt and returns the model's text reply. */
@@ -192,24 +199,40 @@ export async function complete(config: AiConfig, apiKey: string | null, req: Com
   const maxTokens = req.maxTokens ?? 8000;
 
   if (p.style === 'gemini') {
-    const body = (await request(`${base}/models/${encodeURIComponent(geminiModel(model))}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey ?? '' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: req.system }] },
-        contents: [{ role: 'user', parts: [{ text: req.prompt }] }],
-        generationConfig: { maxOutputTokens: maxTokens, ...(req.json ? { responseMimeType: 'application/json' } : {}) },
-      }),
-    })) as GeminiResponse;
+    const send = (thinking: boolean) =>
+      request(`${base}/models/${encodeURIComponent(geminiModel(model))}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey ?? '' },
+        timeoutMs: req.timeoutMs,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: req.system }] },
+          contents: [{ role: 'user', parts: [{ text: req.prompt }] }],
+          generationConfig: {
+            maxOutputTokens: maxTokens,
+            ...(req.json ? { responseMimeType: 'application/json' } : {}),
+            // The smallest budget every Gemini thinking model accepts; models that don't think refuse the setting.
+            ...(thinking ? { thinkingConfig: { thinkingBudget: GEMINI_QUICK_THINKING } } : {}),
+          },
+        }),
+      });
+    let raw: unknown;
+    try {
+      raw = await send(!!req.quick);
+    } catch (e) {
+      if (!(req.quick && e instanceof AiError && e.status === 400 && /think/i.test(e.message))) throw e;
+      raw = await send(false);
+    }
+    const body = raw as GeminiResponse;
     const candidate = body?.candidates?.[0];
     const text = (candidate?.content?.parts ?? []).filter((x) => !x.thought && typeof x.text === 'string').map((x) => x.text).join('');
-    if (!text) throw new AiError(body?.promptFeedback?.blockReason ? `The model declined: ${body.promptFeedback.blockReason}` : 'The model gave an empty answer. Try again or pick another model.');
+    if (!text) throw new AiError(body?.promptFeedback?.blockReason ? `The model declined: ${body.promptFeedback.blockReason}` : 'The model gave an empty answer. Try again or pick another model.', undefined, true);
     return text;
   }
 
   if (p.style === 'anthropic') {
     const body = (await request(`${base}/messages`, {
       method: 'POST',
+      timeoutMs: req.timeoutMs,
       headers: {
         'content-type': 'application/json',
         'x-api-key': apiKey ?? '',
@@ -221,12 +244,13 @@ export async function complete(config: AiConfig, apiKey: string | null, req: Com
     })) as AnthropicResponse;
     if (body?.stop_reason === 'refusal') throw new AiError('The model declined this request. Try another model.');
     const text = (body?.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
-    if (!text) throw new AiError('The model gave an empty answer. Try again or pick another model.');
+    if (!text) throw new AiError('The model gave an empty answer. Try again or pick another model.', undefined, true);
     return text;
   }
 
   const body = (await request(`${base}/chat/completions`, {
     method: 'POST',
+    timeoutMs: req.timeoutMs,
     headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
     body: JSON.stringify({
       model,
@@ -239,7 +263,7 @@ export async function complete(config: AiConfig, apiKey: string | null, req: Com
   })) as OpenAiResponse;
   const content = body?.choices?.[0]?.message?.content;
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c.text ?? '').join('') : '';
-  if (!text) throw new AiError('The model gave an empty answer. Try again or pick another model.');
+  if (!text) throw new AiError('The model gave an empty answer. Try again or pick another model.', undefined, true);
   return text;
 }
 

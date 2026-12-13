@@ -43,13 +43,14 @@ export function AiFixCard(props: {
     setPreview(null);
     setProgress({ done: 0, total: asked.length });
     try {
-      const { picks, error } = await suggestWithAi(config, await getAiKey(config.provider), asked.map(toInput), context(), setProgress);
+      const { picks, failed, error } = await suggestWithAi(config, await getAiKey(config.provider), asked.map(toInput), context(), setProgress);
       if (picks.length) props.onPicks(asked, picks);
       const skipped = picks.filter((p) => p.skip).length;
       const summary = picks.length
         ? `AI filled in ${picks.length} of ${asked.length}${skipped ? ` · unticked ${skipped} that aren’t real payments` : ''}. Check them, then add.`
         : 'The AI gave no suggestions.';
-      setMessage({ text: error ? `${summary} Stopped early: ${error}` : summary, undo: picks.length > 0 });
+      const rest = failed ? ` ${failed} got no answer: ${error} Tap Fix with AI again for those.` : error ? ` ${error}` : '';
+      setMessage({ text: summary + rest, undo: picks.length > 0 });
     } catch (e) {
       setMessage({ text: e instanceof Error ? e.message : String(e), undo: false });
     } finally {
