@@ -11,6 +11,17 @@ import { daysElapsed, periodLengthDays, type Period } from './period';
 
 export type InsightTone = 'warning' | 'tip' | 'good' | 'info';
 
+/** The screen that acts on an insight. */
+export type InsightTarget =
+  | 'budgets'
+  | 'assign-surplus'
+  | 'goals'
+  | 'recurring'
+  | 'subscriptions'
+  | 'uncategorized'
+  | 'debts'
+  | 'insurance';
+
 export interface Insight {
   id: string;
   tone: InsightTone;
@@ -19,6 +30,8 @@ export interface Insight {
   body: string;
   /** Higher shows first. */
   priority: number;
+  /** Where to go to act on it. */
+  target?: InsightTarget;
 }
 
 export interface CategoryHistory {
@@ -128,6 +141,7 @@ export function generateInsights(input: InsightInput): Insight[] {
         title: 'Spending more than you earned this month',
         body: `Expenses exceed income by ${inr(-saved)}. Review the biggest categories below and pause non-essential spends.`,
         priority: 95,
+        target: 'budgets',
       });
     } else if (rate >= 30) {
       out.push({
@@ -147,6 +161,7 @@ export function generateInsights(input: InsightInput): Insight[] {
         title: `Savings rate is ${rate}%: aim for 20%`,
         body: `With ${inr(input.income)} income, 20% means keeping ${inr(target)}. Automate it: start a SIP right after salary day so saving happens first.`,
         priority: 70,
+        target: 'recurring',
       });
     }
   }
@@ -182,6 +197,7 @@ export function generateInsights(input: InsightInput): Insight[] {
         title: `Emergency cash covers ${months.toFixed(1)} months`,
         body: `Build up to 6 months of expenses (${inrC(target)}) in a savings account or liquid fund before investing for long-term goals.`,
         priority: 75,
+        target: 'goals',
       });
     } else if (months >= 6) {
       out.push({
@@ -209,6 +225,7 @@ export function generateInsights(input: InsightInput): Insight[] {
       title: `${exceeded.length} budget${exceeded.length > 1 ? 's' : ''} over the limit`,
       body: exceeded.map((b) => `${b.name} (${b.status.usedPct}%)`).join(', '),
       priority: 85,
+      target: 'budgets',
     });
   }
   if (tooFast.length) {
@@ -221,6 +238,7 @@ export function generateInsights(input: InsightInput): Insight[] {
         .map((b) => `${b.name}: keep to ${inr(b.status.dailyAllowance)}/day`)
         .join(' · '),
       priority: 65,
+      target: 'budgets',
     });
   }
   if (input.budgets.length === 0 && input.income > 0) {
@@ -232,6 +250,7 @@ export function generateInsights(input: InsightInput): Insight[] {
       title: 'Set budgets with the 50/30/20 rule',
       body: `For ${inr(input.income)} income: needs ${inrC(s.needs)}, wants ${inrC(s.wants)}, savings ${inrC(s.savings)}.`,
       priority: 45,
+      target: 'budgets',
     });
   }
 
@@ -244,6 +263,7 @@ export function generateInsights(input: InsightInput): Insight[] {
       title: `${input.uncategorizedCount} transaction${input.uncategorizedCount > 1 ? 's' : ''} without a category`,
       body: 'Categorize them so the insights stay accurate.',
       priority: 20,
+      target: 'uncategorized',
     });
   }
 

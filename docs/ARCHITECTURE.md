@@ -18,10 +18,11 @@
 src/
   app/        screens (Expo Router). (tabs)/ = Home, Activity, Budgets, More
   domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation,
-              loans (EMI, amortization, prepayment, avalanche/snowball), calculators, health score, insurance premiums
+              loans (EMI, amortization, prepayment, avalanche/snowball), calculators, health score, insurance premiums,
+              spending patterns (weekends, merchants, lifestyle creep, subscriptions) and the month in review
   db/         schema, Store (the single write path), client (opens the encrypted DB)
   repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts,
-              insurance, health score
+              insurance, health score, insights feed
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing
@@ -54,6 +55,9 @@ the balance falls by the principal only. Interest is a month's interest on what 
 Insurance policies live in `policies` (kind, cover, premium and frequency, a due date, end date, employer flag); the next
 premium is found by stepping from the stored due date. The family setting `insuranceChecked` records that the family has
 entered all its cover (or has none), so the health score can count missing cover as zero instead of unknown.
+
+Subscription decisions ("still using" / "cancelled") are family settings with the id `subReview-<service key>`, one
+row per service, so the two phones can decide on different services without overwriting each other.
 
 Phone-only tables:
 - `crdt_fields`: the newest value and timestamp of every synced field.

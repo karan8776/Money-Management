@@ -11,6 +11,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   vs snowball; SIP, FD, RD, PPF, EMI, FIRE, retirement and inflation calculators.
 - **Financial health score.** One 0–100 score from savings rate, emergency fund, EMIs, insurance cover and investing,
   with the next step to take; term and health policies with "is it enough?" and premium reminders.
+- **Insights feed.** A month-in-review with three things to do, weekend vs weekday spending, the shops that take the
+  most, raises that get spent (lifestyle creep), and subscriptions to keep or cancel.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.
 
 See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the feature list and plan, and

@@ -157,12 +157,27 @@ Offline has four weaknesses. Here is how the app handles each:
 
 ## Phase 3 (part 3) — Insights & growth
 
-- **Insights feed**:
-  - Weekend vs weekday spending.
-  - Merchant concentration.
-  - Lifestyle creep (spending rising with income).
-  - Unused subscriptions.
-  - Month-in-review with three concrete actions.
+- **Insights feed** ✅ (built; More → Insights, or "All" next to Insights on Home):
+  - Patterns use **everyday spending** over the last 90 days: rent, EMIs, bills, fees, insurance, family support,
+    investments, auto-posted recurring items and single spends of ₹10,000 or more are left out.
+  - **Weekend vs weekday**: average spend per calendar day for each day of the week, flagged when weekends cost 1.4× a
+    weekday and ₹1,500+ a month extra, with the categories behind it and what halving the gap saves.
+  - **Merchant concentration**: the top five places by share of everyday spending; one taking 15%+ (₹2,000+ a month) or
+    three taking 45%+ is pointed out.
+  - **Lifestyle creep**: average income and spending, last three complete months vs the three before. A raise (5%+ and
+    ₹2,000+) whose spending rose by half or more of it is flagged with how much more to save to keep half the raise; a
+    raise that was saved is praised; spending up 10%+ without a raise is flagged with the categories that grew.
+  - **Subscriptions** (More → Insights → Subscriptions): found from the Subscriptions category, recurring bills and
+    well-known services in narrations (Netflix, Prime, Hotstar, Spotify, YouTube, iCloud...). Cadence from the payment
+    gaps (or the rule), cost a month and a year, price rises, and services no longer charged. "Still using" silences one
+    for 6 months; "Cancelled it" hides it and stops its recurring bill, and a charge after that is flagged for a refund.
+    Decisions sync (one family setting per service, `subReview-<key>`).
+  - **Month in review**: last month's income, spending and savings rate against the month before, the biggest spend,
+    categories well above or below usual, budgets kept, the most frequent merchant, and **three actions** ranked from
+    the rules above (overspending, budgets broken, last month's surplus to assign, a budget for a spiking category,
+    subscriptions to check, saving more of a raise, the savings rate, weekends, a dominant merchant...). Each links to
+    the screen that does it. Home shows a "review is ready" card for the first 10 days of a month until it is opened.
+  - Insights now link to the screen that acts on them, and respect "hide amounts".
 - **Cash-flow forecast**: expected month-end balance from recurring items and your average daily spend, plus a "safe to spend today" figure.
 - **Financial health score** ✅ (built, see below).
 - **Tax helper**: 80C/80D tracker (ELSS, PPF, EPF, LIC, health insurance) and an old vs new regime comparison. Rules live in a per-financial-year data file so they can be updated.

@@ -47,6 +47,7 @@ export default function More() {
         Plan & grow
       </Text>
       <Card padded={false}>
+        {item('Insights', 'Month in review, weekend habits, raises, subscriptions', 'lightbulb-on-outline', '/insights')}
         {item('Financial health', 'Your score: savings, emergency fund, loans, insurance, investing', 'heart-pulse', '/health')}
         {item('Goals', 'Emergency fund, house, education, retirement', 'flag-checkered', '/goals')}
         {item('Net worth & investments', 'Mutual funds, FDs, PPF, gold, property; returns', 'chart-areaspline', '/networth')}

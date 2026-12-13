@@ -30,6 +30,8 @@ export const DEVICE = {
   lastBackupAt: 'lastBackupAt',
   lastAccountId: 'lastAccountId',
   remindersEnabled: 'remindersEnabled',
+  /** Start of the month whose review was last opened on this phone. */
+  reviewSeen: 'reviewSeen',
 } as const;
 
 /** Creates the family on the first phone: members, categories, accounts and settings. */

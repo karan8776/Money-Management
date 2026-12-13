@@ -5,19 +5,21 @@ import { Banner, FAB, IconButton, Text, TouchableRipple, useTheme } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { formatDate, today } from '@/domain/dates';
-import type { Insight } from '@/domain/insights';
 import { formatINR } from '@/domain/money';
+import { daysElapsed, shiftPeriod } from '@/domain/period';
 import { daysSinceBackup } from '@/platform/startup';
 import { buildDashboard } from '@/repos/dashboard';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { healthReport } from '@/repos/health';
-import { DEVICE, listMembers, SETTINGS } from '@/repos/setup';
+import { insightsFeed } from '@/repos/insights';
+import { DEVICE, listMembers, monthStartDay, SETTINGS } from '@/repos/setup';
 import { accountIcon } from '@/seed/defaults';
 import { Donut, TrendBars } from '@/ui/charts';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { GoalRow } from '@/ui/goal-card';
 import { maskAmounts } from '@/ui/format';
+import { InsightCard } from '@/ui/insight-card';
 import { BAND_LABEL, ScoreRing, useHealthColor } from '@/ui/score-ring';
 
 export default function Home() {
@@ -27,7 +29,6 @@ export default function Home() {
   const { width } = useWindowDimensions();
   const contentWidth = Math.min(width, 720) - 32;
   const [offset, setOffset] = useState(0);
-  const [showAllInsights, setShowAllInsights] = useState(false);
   const hidden = useHideAmounts();
 
   const d = useQuery((s) => buildDashboard(s, today(), offset), [offset]);
@@ -39,10 +40,20 @@ export default function Home() {
   const surplus = useQuery((s) => lastMonthSurplus(s, today()));
   const health = useQuery((s) => healthReport(s, today()));
   const healthColor = useHealthColor();
+  // Last month's review, for the first days of a new month until it is opened.
+  const review = useQuery(
+    (s) => {
+      if (offset !== 0 || daysElapsed(d.period, today()) > REVIEW_CARD_DAYS) return null;
+      if (s.getDevice(DEVICE.reviewSeen) === shiftPeriod(d.period, -1, monthStartDay(s)).start) return null;
+      return insightsFeed(s, today()).review;
+    },
+    [offset, d.period],
+  );
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const overall = d.budgets.find((b) => b.budget.categoryId === null);
-  const insights = showAllInsights ? d.insights : d.insights.slice(0, 3);
+  // Now: the top three, the rest on the Insights screen. Past months have few, so all are shown.
+  const insights = offset ? d.insights : d.insights.slice(0, 3);
   const topCats = d.categories.slice(0, 6);
   const memberName = (id: string | null) => members.find((m) => m.id === id);
   const needsBackup = !bannerDismissed && (backupDays === null || backupDays > 14) && d.totals.expense + d.totals.income > 0;
@@ -130,21 +141,42 @@ export default function Home() {
           </View>
         </Card>
 
+        {/* Month in review */}
+        {review ? (
+          <TouchableRipple onPress={() => router.push('/insights')} style={{ borderRadius: 20 }} accessibilityLabel={`${review.label} in review`}>
+            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: theme.colors.primary }}>
+              <View style={[styles.insightIcon, { backgroundColor: theme.colors.primaryContainer }]}>
+                <Icon name="calendar-check-outline" color={theme.colors.primary} size={22} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="titleSmall" style={{ fontWeight: '700' }}>
+                  Your {review.label} review is ready
+                </Text>
+                <Text variant="bodySmall" style={muted(theme)} numberOfLines={2}>
+                  {review.savingsRate !== null ? `Kept ${review.savingsRate}% of income. ` : ''}
+                  {review.actions.length ? `${review.actions.length === 1 ? 'One thing' : `${review.actions.length} things`} to do this month.` : 'See how the month went.'}
+                </Text>
+              </View>
+              <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
+            </Card>
+          </TouchableRipple>
+        ) : null}
+
         {/* Insights */}
         {d.insights.length ? (
           <>
             <SectionTitle
               title="Insights for you"
               action={
-                d.insights.length > 3 ? (
-                  <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => setShowAllInsights((v) => !v)}>
-                    {showAllInsights ? 'Show less' : `All ${d.insights.length}`}
+                offset === 0 ? (
+                  <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/insights')}>
+                    {d.insights.length > 3 ? `All ${d.insights.length}` : 'More'}
                   </Text>
                 ) : null
               }
             />
             {insights.map((i) => (
-              <InsightCard key={i.id} insight={i} />
+              <InsightCard key={i.id} insight={i} period={d.period} />
             ))}
           </>
         ) : null}
@@ -369,26 +401,8 @@ function HeroStat({ label, value, color }: { label: string; value: number; color
   );
 }
 
-function InsightCard({ insight }: { insight: Insight }) {
-  const theme = useTheme();
-  const t = useTone();
-  const color = { warning: t.expense, tip: t.warning, good: t.income, info: theme.colors.primary }[insight.tone];
-  return (
-    <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-      <View style={[styles.insightIcon, { backgroundColor: `${color}1F` }]}>
-        <Icon name={insight.icon} color={color} size={22} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-          {insight.title}
-        </Text>
-        <Text variant="bodyMedium" style={muted(theme)}>
-          {insight.body}
-        </Text>
-      </View>
-    </Card>
-  );
-}
+/** How many days into a month Home shows last month's review. */
+const REVIEW_CARD_DAYS = 10;
 
 const styles = StyleSheet.create({
   screen: { padding: 16, gap: 12, paddingBottom: 120 },

@@ -5,6 +5,7 @@ import { generateInsights, type Insight } from '@/domain/insights';
 import { periodFor, recentPeriods, shiftPeriod, type Period } from '@/domain/period';
 
 import { healthInputs } from './health';
+import { patterns } from './insights';
 import { upcomingItems, type UpcomingItem } from './recurring';
 import {
   accountBalances,
@@ -57,7 +58,7 @@ export function buildDashboard(store: Store, todayISO: ISODate, offset = 0): Das
   // The same emergency figures as the health score: cash plus emergency-goal investments, against spending without SIPs.
   const { input: health, basis } = healthInputs(store, todayISO);
 
-  const insights = generateInsights({
+  const monthly = generateInsights({
     today: offset ? period.end : todayISO,
     period,
     income: totals.income,
@@ -73,6 +74,8 @@ export function buildDashboard(store: Store, todayISO: ISODate, offset = 0): Das
     uncategorizedCount: uncategorizedCount(store, period),
     assumedReturnPct: store.getFamilySetting<number>(SETTINGS.assumedReturn, 12),
   });
+  // Habits over the last few months (weekends, merchants, raises, subscriptions) only make sense for "now".
+  const insights = offset ? monthly : [...monthly, ...patterns(store, todayISO).insights].sort((a, b) => b.priority - a.priority);
 
   return {
     period,
