@@ -41,7 +41,9 @@ export default function Accounts() {
                   onPress={() =>
                     b.account.type === 'investment'
                       ? router.push({ pathname: '/networth/investment', params: { id: b.account.id } })
-                      : router.push({ pathname: '/accounts/edit', params: { id: b.account.id } })
+                      : b.account.type === 'loan'
+                        ? router.push({ pathname: '/debts/loan', params: { id: b.account.id } })
+                        : router.push({ pathname: '/accounts/edit', params: { id: b.account.id } })
                   }
                   style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant } : undefined}
                 >

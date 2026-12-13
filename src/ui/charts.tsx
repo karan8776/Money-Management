@@ -95,6 +95,13 @@ export function TrendBars({ data, width }: { data: { label: string; income: numb
   );
 }
 
+/** At most `max` evenly spaced items, always keeping the first and the last (for line charts). */
+export function thin<T>(xs: T[], max = 12): T[] {
+  if (xs.length <= max) return xs;
+  const step = (xs.length - 1) / (max - 1);
+  return Array.from({ length: max }, (_, i) => xs[Math.round(i * step)]);
+}
+
 /** Net worth over time, zoomed to its range so changes are visible. */
 export function NetWorthLine({ data, width }: { data: { label: string; value: number }[]; width: number }) {
   const theme = useTheme();

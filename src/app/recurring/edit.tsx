@@ -27,17 +27,20 @@ const TEMPLATES: { name: string; kind: TxKind; category: string; day?: number }[
 export default function EditRecurring() {
   const store = useStore();
   const theme = useTheme();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, loanId } = useLocalSearchParams<{ id?: string; loanId?: string }>();
   const existing = id ? listRecurring(store).find((r) => r.id === id) : undefined;
   const accounts = useMemo(() => listAccounts(store), [store]);
+  // Opened from a loan: an EMI transfer into it.
+  const loan = !existing && loanId ? accounts.find((a) => a.id === loanId) : undefined;
+  const payFrom = accounts.find((a) => a.type === 'bank') ?? accounts.find((a) => a.id !== loanId);
   const members = useMemo(() => listMembers(store), [store]);
 
-  const [name, setName] = useState(existing?.name ?? '');
-  const [kind, setKind] = useState<TxKind>(existing?.kind ?? 'expense');
-  const [amount, setAmount] = useState(existing ? paiseToInput(existing.amount) : '');
+  const [name, setName] = useState(existing?.name ?? (loan ? `${loan.name} EMI` : ''));
+  const [kind, setKind] = useState<TxKind>(existing?.kind ?? (loan ? 'transfer' : 'expense'));
+  const [amount, setAmount] = useState(existing ? paiseToInput(existing.amount) : loan?.emi ? paiseToInput(loan.emi) : '');
   const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
-  const [accountId, setAccountId] = useState(existing?.accountId ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '');
-  const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? null);
+  const [accountId, setAccountId] = useState(existing?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '');
+  const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? loan?.id ?? null);
   const [memberId, setMemberId] = useState<string | null>(existing?.memberId ?? store.getDevice(DEVICE.meMemberId));
   const [frequency, setFrequency] = useState<Frequency>(existing?.frequency ?? 'monthly');
   const [interval, setEvery] = useState(String(existing?.interval ?? 1));
@@ -156,7 +159,18 @@ export default function EditRecurring() {
                 </Chip>
               ))}
           </View>
+          {accounts.find((a) => a.id === toAccountId)?.type === 'loan' ? (
+            <Text variant="bodySmall" style={muted(theme)}>
+              {accounts.find((a) => a.id === toAccountId)?.rateBp
+                ? 'Each EMI is split into interest (an “EMI & loans” expense) and principal, which lowers what you owe.'
+                : 'Add the loan’s interest rate (Accounts → the loan → Edit) so each EMI is split into interest and principal.'}
+            </Text>
+          ) : null}
         </>
+      ) : categoryId === 'cat-emi' && accounts.some((a) => a.type === 'loan') ? (
+        <Text variant="bodySmall" style={muted(theme)}>
+          Paying a loan you track here? Choose Transfer and the loan as “To account”, so the debt planner sees what you owe go down.
+        </Text>
       ) : null}
 
       {members.length > 1 ? (

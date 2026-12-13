@@ -124,7 +124,23 @@ Offline has four weaknesses. Here is how the app handles each:
 - **Home-screen widget**: month's spend and a quick-add button.
 - **Receipt scan**: on-device ML Kit text recognition fills in the amount and merchant.
 
-## Phase 3 (part 2) — Insights & growth
+## Phase 3 (part 2) — Debt planner & calculators ✅ (built)
+
+- **Debt planner** (More → Debt planner; tapping a loan in Accounts opens it):
+  - Loans now carry a kind (home, car, two-wheeler, personal, education, gold, business, gadget EMI), interest rate, EMI and the amount borrowed. Credit cards can carry a rate and a usual monthly payment.
+  - What you owe, monthly EMIs, interest still to pay, the **debt-free date**, and **EMIs as a share of income** (comfortable up to 30%, stretched above 45%).
+  - **EMIs are split into interest and principal**: interest is an "EMI & loans" expense, the principal is a transfer that lowers what you owe. "Record an EMI" on the loan's page does it, and so does a recurring transfer into the loan (auto-posted or "Mark paid"), from either phone without duplicates.
+  - Per loan: payoff date, principal vs interest left, a balance-over-time chart, payment history, principal and interest paid **this financial year** with the 24(b)/80C/80E note for home and education loans, and "match the lender's statement" to correct what you owe.
+  - **Prepayment simulator**: a lump sum and/or extra every month; "finish sooner" (same EMI) or "lower EMI" (same end date); interest saved and months cut.
+  - **Avalanche vs snowball**: with an extra amount a month, the debt-free date, total interest and payoff order for each, against paying only the EMIs. Freed EMIs roll over to the next debt.
+  - Cards without a rate are treated as paid in full (no interest) and shown apart.
+- **Calculators** (More → Calculators), with the conventions Indian banks and funds use:
+  - SIP and step-up SIP (monthly compounding), lump sum, with a yearly chart and table and the value in today's money.
+  - FD (quarterly compounding by default, monthly/quarterly payout), RD (each instalment compounded quarterly), PPF (yearly, ₹500–₹1.5 lakh, 15/20/25 years).
+  - Loan EMI with total interest and the yearly repayment schedule.
+  - FIRE number (withdrawal rate 3–4%) and the age you reach it; retirement corpus with the monthly SIP needed; inflation (future cost and today's value). Spending and investments are prefilled from your own data unless amounts are hidden.
+
+## Phase 3 (part 3) — Insights & growth
 
 - **Insights feed**:
   - Weekend vs weekday spending.
@@ -133,8 +149,6 @@ Offline has four weaknesses. Here is how the app handles each:
   - Unused subscriptions.
   - Month-in-review with three concrete actions.
 - **Cash-flow forecast**: expected month-end balance from recurring items and your average daily spend, plus a "safe to spend today" figure.
-- **Debt planner**: EMI tracking, prepayment simulator (interest saved, tenure cut), avalanche vs snowball payoff.
-- **Calculators**: SIP, step-up SIP, lumpsum, FD/RD, PPF, EMI, FIRE number, retirement corpus, inflation.
 - **Financial health score**: savings rate, emergency months, debt-to-income, insurance adequacy (term cover ~10–15× income, family health cover), investment rate.
 - **Tax helper**: 80C/80D tracker (ELSS, PPF, EPF, LIC, health insurance) and an old vs new regime comparison. Rules live in a per-financial-year data file so they can be updated.
 - Optional, **off by default**: refresh mutual fund NAVs from AMFI's public file (the only network call the app would ever make).

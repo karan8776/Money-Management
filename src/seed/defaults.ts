@@ -1,4 +1,4 @@
-import type { AccountType, AssetClass, CategoryGroup, CategoryKind, GoalKind, InvestKind } from '@/db/schema';
+import type { AccountType, AssetClass, CategoryGroup, CategoryKind, GoalKind, InvestKind, LoanKind } from '@/db/schema';
 
 export interface CategorySeed {
   key: string;
@@ -115,3 +115,44 @@ export const GOAL_TEMPLATES: GoalTemplate[] = [
 export function goalTemplate(kind: GoalKind): GoalTemplate {
   return GOAL_TEMPLATES.find((t) => t.kind === kind) ?? GOAL_TEMPLATES[GOAL_TEMPLATES.length - 1];
 }
+
+export interface LoanKindInfo {
+  kind: LoanKind;
+  label: string;
+  icon: string;
+  /** A typical yearly rate, shown as a hint. */
+  typicalPct: number;
+  /** Tax note (old regime unless stated); empty when there is none. */
+  tax: string;
+}
+
+export const LOAN_KINDS: LoanKindInfo[] = [
+  {
+    kind: 'home',
+    label: 'Home loan',
+    icon: 'home-outline',
+    typicalPct: 8.5,
+    tax: 'Old tax regime: interest up to ₹2 lakh a year is deductible under section 24(b), and the principal counts towards 80C. For a let-out house the interest deduction also applies under the new regime.',
+  },
+  { kind: 'car', label: 'Car loan', icon: 'car-outline', typicalPct: 9.5, tax: '' },
+  { kind: 'two_wheeler', label: 'Two-wheeler', icon: 'motorbike', typicalPct: 12, tax: '' },
+  { kind: 'personal', label: 'Personal loan', icon: 'account-cash-outline', typicalPct: 13, tax: '' },
+  {
+    kind: 'education',
+    label: 'Education loan',
+    icon: 'school-outline',
+    typicalPct: 10,
+    tax: 'Old tax regime: all the interest is deductible under section 80E, for up to 8 years from when repayment starts.',
+  },
+  { kind: 'gold', label: 'Gold loan', icon: 'gold', typicalPct: 10, tax: '' },
+  { kind: 'business', label: 'Business loan', icon: 'briefcase-outline', typicalPct: 14, tax: 'Interest on a business loan is a business expense.' },
+  { kind: 'consumer', label: 'Phone / gadget EMI', icon: 'cellphone', typicalPct: 0, tax: '' },
+  { kind: 'other', label: 'Other loan', icon: 'bank-outline', typicalPct: 12, tax: '' },
+];
+
+export function loanKindInfo(kind: LoanKind | null | undefined): LoanKindInfo {
+  return LOAN_KINDS.find((k) => k.kind === kind) ?? LOAN_KINDS[LOAN_KINDS.length - 1];
+}
+
+/** Credit cards in India charge about 3.5% a month on a balance carried over. */
+export const CARD_TYPICAL_PCT = 42;

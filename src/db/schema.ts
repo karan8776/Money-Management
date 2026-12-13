@@ -29,6 +29,7 @@ export type AccountType = 'bank' | 'cash' | 'credit_card' | 'wallet' | 'loan' | 
 /** What an investment account holds. */
 export type InvestKind = 'mutual_fund' | 'stocks' | 'fd' | 'rd' | 'ppf' | 'epf' | 'nps' | 'gold' | 'real_estate' | 'other';
 export type AssetClass = 'equity' | 'debt' | 'gold' | 'real_estate';
+export type LoanKind = 'home' | 'car' | 'two_wheeler' | 'personal' | 'education' | 'gold' | 'business' | 'consumer' | 'other';
 
 export const accounts = sqliteTable('accounts', {
   ...synced,
@@ -51,8 +52,14 @@ export const accounts = sqliteTable('accounts', {
   startDate: text('start_date'),
   /** FD/RD/PPF/bond maturity. */
   maturityDate: text('maturity_date'),
-  /** Interest rate in basis points (7.1% = 710). */
+  /** Interest rate in basis points (7.1% = 710). Investments, loans and credit cards. */
   rateBp: integer('rate_bp'),
+  // Loans and credit cards. The balance owed is the account balance (negative).
+  /** Monthly EMI, or the usual monthly payment on a card, in paise. */
+  emi: integer('emi'),
+  /** The amount originally borrowed, for "paid off so far". */
+  loanAmount: integer('loan_amount'),
+  loanKind: text('loan_kind').$type<LoanKind>(),
   /** The goal this account's value counts towards. */
   goalId: text('goal_id'),
 });

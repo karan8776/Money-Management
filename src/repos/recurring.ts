@@ -1,10 +1,12 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, or } from 'drizzle-orm';
 
 import { recurringRules, transactions, type RecurringRule } from '@/db/schema';
 import type { Store } from '@/db/store';
 import { addDays, type ISODate } from '@/domain/dates';
 import { dueOccurrences, upcoming } from '@/domain/recurring';
 
+import { recordLoanPayment, splitsPayments } from './debts';
+import { accountById } from './reports';
 import { addTransaction } from './transactions';
 
 export type RecurringInput = Omit<RecurringRule, 'id' | 'hlc' | 'deleted'>;
@@ -51,8 +53,28 @@ export function postDueRecurring(store: Store, todayISO: ISODate): number {
       for (const date of dates) {
         const id = `rec-${r.id}-${date}`;
         // Never overwrite an occurrence that already exists (possibly edited by the user).
-        const exists = store.read.select({ id: transactions.id }).from(transactions).where(eq(transactions.id, id)).get();
+        const exists = store.read
+          .select({ id: transactions.id })
+          .from(transactions)
+          .where(or(eq(transactions.id, id), eq(transactions.id, `${id}-i`)))
+          .get();
         if (exists) continue;
+        const loan = r.kind === 'transfer' && r.toAccountId ? accountById(store, r.toAccountId) : undefined;
+        if (loan && splitsPayments(loan)) {
+          // An EMI into a loan: the interest is an expense, only the principal reduces what is owed.
+          recordLoanPayment(store, {
+            id,
+            loanId: loan.id,
+            fromAccountId: r.accountId,
+            date,
+            amount: r.amount,
+            memberId: r.memberId,
+            source: 'recurring',
+            recurringId: r.id,
+          });
+          posted += 1;
+          continue;
+        }
         store.insert('transactions', {
           id,
           date,
@@ -80,7 +102,18 @@ export function postDueRecurring(store: Store, todayISO: ISODate): number {
 /** Marks one manual (remind-only) occurrence as paid: records it and advances the rule. */
 export function markPaid(store: Store, rule: RecurringRule, date: ISODate): void {
   store.batch(() => {
-    addTransaction(store, {
+    const loan = rule.kind === 'transfer' && rule.toAccountId ? accountById(store, rule.toAccountId) : undefined;
+    if (loan && splitsPayments(loan)) {
+      recordLoanPayment(store, {
+        loanId: loan.id,
+        fromAccountId: rule.accountId,
+        date,
+        amount: rule.amount,
+        memberId: rule.memberId,
+        source: 'recurring',
+        recurringId: rule.id,
+      });
+    } else addTransaction(store, {
       date,
       amount: rule.amount,
       kind: rule.kind,

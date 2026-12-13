@@ -17,9 +17,10 @@
 ```
 src/
   app/        screens (Expo Router). (tabs)/ = Home, Activity, Budgets, More
-  domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation
+  domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation,
+              loans (EMI, amortization, prepayment, avalanche/snowball), calculators
   db/         schema, Store (the single write path), client (opens the encrypted DB)
-  repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth
+  repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing
@@ -44,6 +45,11 @@ Investments are accounts of type `investment` (with `invest_kind`, `asset_class`
 (id `val-<account>-<date>`) plus every flow after that date. Any account can carry a `goal_id`; a goal's progress is the
 value of its linked accounts plus its `goal_contributions` (money set aside).
 
+Loans and cards keep their rate in `rate_bp` and their EMI / monthly payment in `emi`; loans also have `loan_amount`
+and `loan_kind`. What is owed is the account balance. An EMI is stored as two rows: a transfer of the principal into
+the loan (id `<id>`) and an "EMI & loans" expense for the interest (id `<id>-i`), so the interest counts as spending and
+the balance falls by the principal only. Interest is a month's interest on what was owed on the payment date.
+
 Phone-only tables:
 - `crdt_fields`: the newest value and timestamp of every synced field.
 - `sync_peers`: what each partner phone has already seen.
@@ -67,6 +73,7 @@ Phone-only tables:
    - auto-posted recurring items `rec-<rule>-<date>`
    - imported statement rows `imp-<hash of account, date, amount, direction, reference or narration, n-th occurrence>`
    - valuations `val-<account>-<date>`, month-end surplus assignments `gc-<goal>-<period start>`
+   - recurring EMIs into a loan `rec-<rule>-<date>` (principal) and `rec-<rule>-<date>-i` (interest)
 
    Two phones doing the same thing offline therefore converge to one row.
 5. **Private accounts** (and their transactions, rules and valuations) are filtered out of sync files. Making one shared re-stamps its
@@ -94,7 +101,7 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 81 unit tests.
+- `npm test`: 106 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
@@ -106,6 +113,10 @@ carries exactly the same change sets.
     allocation hints.
   - Investment value from valuation + later transfers, same-day valuations collapsing to one row, net worth summary and
     month-end history, maturities; goal progress from linked accounts, set-aside money and pace; surplus assignment.
+  - EMI, amortization, prepayment (tenure vs EMI), avalanche vs snowball vs minimums; SIP/step-up/lump sum, FD, RD,
+    PPF, inflation, retirement corpus and FIRE against known figures.
+  - EMIs split into interest and principal (manual, auto-posted and "Mark paid", idempotent), financial-year totals,
+    correcting the outstanding, the debt summary (cards with and without a rate, EMI-to-income), loan details syncing.
   - Goals and valuations syncing to a partner with private valuations kept home; full resend to an older app; changes
     for unknown tables kept.
 - `npm run typecheck`, `npm run lint`.
@@ -114,3 +125,5 @@ carries exactly the same change sets.
   - a second browser **joining with the sync file** (wrong passphrase rejected, right one imports).
   - goals (create from templates, link accounts, set money aside, assign last month's surplus), investments (add,
     update value, history), net worth trend and allocation, in light and dark mode.
+  - debt planner (add loans and cards, avalanche/snowball, record an EMI, prepayment simulator) and every calculator,
+    in light and dark mode.

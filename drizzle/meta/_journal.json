@@ -15,6 +15,13 @@
       "when": 1797125924893,
       "tag": "0001_goals_networth",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797129273194,
+      "tag": "0002_debt_planner",
+      "breakpoints": true
     }
   ]
 }

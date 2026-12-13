@@ -7,6 +7,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
 - **Two phones, one family.** Share an encrypted sync file (WhatsApp / Nearby Share) and edits merge automatically.
 - **Goals & net worth.** Inflation-adjusted goals with the monthly SIP each needs, investments with XIRR returns, net
   worth over time and asset allocation.
+- **Debt planner & calculators.** Payoff dates, EMIs split into interest and principal, prepayment savings, avalanche
+  vs snowball; SIP, FD, RD, PPF, EMI, FIRE, retirement and inflation calculators.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.
 
 See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the feature list and plan, and

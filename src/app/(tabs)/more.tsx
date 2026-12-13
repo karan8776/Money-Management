@@ -49,6 +49,8 @@ export default function More() {
       <Card padded={false}>
         {item('Goals', 'Emergency fund, house, education, retirement', 'flag-checkered', '/goals')}
         {item('Net worth & investments', 'Mutual funds, FDs, PPF, gold, property; returns', 'chart-areaspline', '/networth')}
+        {item('Debt planner', 'Loans & cards: payoff date, prepayments, avalanche vs snowball', 'bank-minus', '/debts')}
+        {item('Calculators', 'SIP, FD, RD, PPF, EMI, FIRE, retirement, inflation', 'calculator-variant-outline', '/calculators')}
       </Card>
 
       <Text variant="labelLarge" style={styles.group}>

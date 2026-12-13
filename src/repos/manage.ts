@@ -1,6 +1,6 @@
 import { eq, or } from 'drizzle-orm';
 
-import { accounts, recurringRules, transactions, valuations, type AccountType, type AssetClass, type InvestKind, type CategoryGroup, type CategoryKind } from '@/db/schema';
+import { accounts, recurringRules, transactions, valuations, type AccountType, type AssetClass, type InvestKind, type LoanKind, type CategoryGroup, type CategoryKind } from '@/db/schema';
 import type { Store } from '@/db/store';
 
 export interface AccountInput {
@@ -16,10 +16,16 @@ export interface AccountInput {
   maturityDate?: string | null;
   rateBp?: number | null;
   goalId?: string | null;
+  emi?: number | null;
+  loanAmount?: number | null;
+  loanKind?: LoanKind | null;
 }
 
 export function saveAccount(store: Store, input: AccountInput, id?: string): string {
   if (!input.name.trim()) throw new Error('Give the account a name.');
+  for (const v of [input.emi, input.loanAmount]) {
+    if (v !== null && v !== undefined && (!Number.isSafeInteger(v) || v < 0)) throw new Error('Enter a valid amount.');
+  }
   const values = { ...input, name: input.name.trim() };
   if (!id) return store.insert('accounts', { ...values, isPrivate: input.isPrivate ?? false });
   store.batch(() => {
