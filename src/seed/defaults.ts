@@ -1,4 +1,4 @@
-import type { AccountType, CategoryGroup, CategoryKind } from '@/db/schema';
+import type { AccountType, AssetClass, CategoryGroup, CategoryKind, GoalKind, InvestKind } from '@/db/schema';
 
 export interface CategorySeed {
   key: string;
@@ -64,3 +64,54 @@ export function accountIcon(type: AccountType): string {
 }
 
 export const MEMBER_COLORS = ['#0F766E', '#BE185D', '#2563EB', '#CA8A04', '#7C3AED', '#EA580C'];
+
+export const INVEST_KINDS: { kind: InvestKind; label: string; icon: string; hasMaturity: boolean; hasRate: boolean }[] = [
+  { kind: 'mutual_fund', label: 'Mutual fund', icon: 'chart-areaspline', hasMaturity: false, hasRate: false },
+  { kind: 'stocks', label: 'Stocks', icon: 'finance', hasMaturity: false, hasRate: false },
+  { kind: 'fd', label: 'Fixed deposit', icon: 'safe', hasMaturity: true, hasRate: true },
+  { kind: 'rd', label: 'Recurring deposit', icon: 'piggy-bank-outline', hasMaturity: true, hasRate: true },
+  { kind: 'ppf', label: 'PPF', icon: 'shield-account-outline', hasMaturity: true, hasRate: true },
+  { kind: 'epf', label: 'EPF', icon: 'briefcase-account-outline', hasMaturity: false, hasRate: true },
+  { kind: 'nps', label: 'NPS', icon: 'account-clock-outline', hasMaturity: false, hasRate: false },
+  { kind: 'gold', label: 'Gold / SGB', icon: 'gold', hasMaturity: true, hasRate: false },
+  { kind: 'real_estate', label: 'Property', icon: 'home-city-outline', hasMaturity: false, hasRate: false },
+  { kind: 'other', label: 'Other', icon: 'chart-line', hasMaturity: true, hasRate: true },
+];
+
+export function investKindInfo(kind: InvestKind | null | undefined) {
+  return INVEST_KINDS.find((k) => k.kind === kind) ?? INVEST_KINDS[INVEST_KINDS.length - 1];
+}
+
+export const ASSET_CLASSES: { cls: AssetClass; label: string }[] = [
+  { cls: 'equity', label: 'Equity' },
+  { cls: 'debt', label: 'Debt' },
+  { cls: 'gold', label: 'Gold' },
+  { cls: 'real_estate', label: 'Property' },
+];
+
+export interface GoalTemplate {
+  kind: GoalKind;
+  name: string;
+  icon: string;
+  color: string;
+  years: number;
+  inflationPct: number;
+  returnPct: number;
+  hint: string;
+}
+
+/** Starting points for common goals. Inflation and return are editable per goal. */
+export const GOAL_TEMPLATES: GoalTemplate[] = [
+  { kind: 'emergency', name: 'Emergency fund', icon: 'lifebuoy', color: '#DC2626', years: 1, inflationPct: 6, returnPct: 6, hint: '6 months of expenses, kept in savings, sweep FD or a liquid fund.' },
+  { kind: 'house', name: 'House down payment', icon: 'home-heart', color: '#0EA5E9', years: 5, inflationPct: 7, returnPct: 10, hint: 'Usually 20% of the price, plus registration and interiors.' },
+  { kind: 'education', name: 'Child’s education', icon: 'school-outline', color: '#4F46E5', years: 15, inflationPct: 10, returnPct: 12, hint: 'Education costs in India rise about 10% a year.' },
+  { kind: 'car', name: 'Car', icon: 'car-outline', color: '#EA580C', years: 3, inflationPct: 5, returnPct: 8, hint: 'Paying in cash saves the loan interest.' },
+  { kind: 'travel', name: 'Holiday', icon: 'airplane', color: '#0284C7', years: 1, inflationPct: 6, returnPct: 6, hint: 'Short goals belong in safe options like an RD or a liquid fund.' },
+  { kind: 'retirement', name: 'Retirement', icon: 'beach', color: '#059669', years: 25, inflationPct: 6, returnPct: 11, hint: 'About 25 years of expenses in today’s money.' },
+  { kind: 'wedding', name: 'Wedding', icon: 'ring', color: '#DB2777', years: 10, inflationPct: 7, returnPct: 11, hint: 'Plan early so it doesn’t need a loan.' },
+  { kind: 'other', name: 'Other goal', icon: 'flag-outline', color: '#7C3AED', years: 3, inflationPct: 6, returnPct: 9, hint: '' },
+];
+
+export function goalTemplate(kind: GoalKind): GoalTemplate {
+  return GOAL_TEMPLATES.find((t) => t.kind === kind) ?? GOAL_TEMPLATES[GOAL_TEMPLATES.length - 1];
+}

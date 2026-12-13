@@ -26,6 +26,9 @@ export const members = sqliteTable('members', {
 });
 
 export type AccountType = 'bank' | 'cash' | 'credit_card' | 'wallet' | 'loan' | 'investment';
+/** What an investment account holds. */
+export type InvestKind = 'mutual_fund' | 'stocks' | 'fd' | 'rd' | 'ppf' | 'epf' | 'nps' | 'gold' | 'real_estate' | 'other';
+export type AssetClass = 'equity' | 'debt' | 'gold' | 'real_estate';
 
 export const accounts = sqliteTable('accounts', {
   ...synced,
@@ -41,6 +44,17 @@ export const accounts = sqliteTable('accounts', {
   archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
   icon: text('icon'),
   sort: integer('sort').notNull().default(0),
+  // Investment accounts only. The opening balance is the amount invested before tracking started.
+  investKind: text('invest_kind').$type<InvestKind>(),
+  assetClass: text('asset_class').$type<AssetClass>(),
+  /** When the opening amount was invested (for returns). */
+  startDate: text('start_date'),
+  /** FD/RD/PPF/bond maturity. */
+  maturityDate: text('maturity_date'),
+  /** Interest rate in basis points (7.1% = 710). */
+  rateBp: integer('rate_bp'),
+  /** The goal this account's value counts towards. */
+  goalId: text('goal_id'),
 });
 
 export type CategoryKind = 'expense' | 'income';
@@ -124,6 +138,60 @@ export const recurringRules = sqliteTable('recurring_rules', {
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
 });
 
+/**
+ * Market value of an account on a date (mutual funds, stocks, gold, property...).
+ * The value includes every transaction up to and including that date; later
+ * transfers are added on top. id = `val-<account>-<date>`, so two phones
+ * updating the same day converge to one row.
+ */
+export const valuations = sqliteTable(
+  'valuations',
+  {
+    ...synced,
+    accountId: text('account_id').notNull(),
+    date: text('date').notNull(),
+    value: integer('value').notNull(),
+  },
+  (t) => [index('valuation_account_idx').on(t.accountId, t.date)],
+);
+
+export type GoalKind = 'emergency' | 'house' | 'education' | 'car' | 'travel' | 'retirement' | 'wedding' | 'other';
+
+export const goals = sqliteTable('goals', {
+  ...synced,
+  name: text('name').notNull(),
+  kind: text('kind').$type<GoalKind>().notNull(),
+  icon: text('icon').notNull().default('flag-outline'),
+  color: text('color').notNull().default('#0F766E'),
+  /** Cost in today's money, paise. */
+  target: integer('target').notNull(),
+  targetDate: text('target_date').notNull(),
+  /** Yearly inflation for this cost, basis points. */
+  inflationBp: integer('inflation_bp').notNull().default(600),
+  /** Expected yearly return on money saved for it, basis points. */
+  returnBp: integer('return_bp').notNull().default(1000),
+  archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+  sort: integer('sort').notNull().default(0),
+});
+
+/**
+ * Money set aside for a goal that is not in a linked account (earmarks).
+ * Negative = taken out. Month-end surplus assignments carry the period start and
+ * use the id `gc-<goal>-<period start>`.
+ */
+export const goalContributions = sqliteTable(
+  'goal_contributions',
+  {
+    ...synced,
+    goalId: text('goal_id').notNull(),
+    date: text('date').notNull(),
+    amount: integer('amount').notNull(),
+    note: text('note'),
+    periodStart: text('period_start'),
+  },
+  (t) => [index('goal_contribution_goal_idx').on(t.goalId)],
+);
+
 /** Family-wide settings that sync (month start day, family name...). id = setting key. */
 export const familySettings = sqliteTable('family_settings', {
   ...synced,
@@ -164,6 +232,8 @@ export const syncPeers = sqliteTable('sync_peers', {
   seen: text('seen').notNull().default('{}'),
   lastReceivedAt: text('last_received_at'),
   lastSentAt: text('last_sent_at'),
+  /** JSON array of the synced tables the peer's app knows; null = an older app. */
+  tables: text('tables'),
 });
 
 /** Device-local key/value settings (lock timeout, theme, last backup...). */
@@ -180,6 +250,9 @@ export const syncedTables = {
   budgets,
   recurring_rules: recurringRules,
   family_settings: familySettings,
+  valuations,
+  goals,
+  goal_contributions: goalContributions,
 } as const;
 
 export type SyncedTableName = keyof typeof syncedTables;
@@ -190,3 +263,6 @@ export type Category = typeof categories.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type Budget = typeof budgets.$inferSelect;
 export type RecurringRule = typeof recurringRules.$inferSelect;
+export type Valuation = typeof valuations.$inferSelect;
+export type Goal = typeof goals.$inferSelect;
+export type GoalContribution = typeof goalContributions.$inferSelect;

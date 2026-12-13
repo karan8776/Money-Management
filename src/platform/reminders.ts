@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import type { Store } from '@/db/store';
 import { addDays, fromISODate, today } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
+import { upcomingMaturities } from '@/repos/networth';
 import { upcomingItems } from '@/repos/recurring';
 import { DEVICE } from '@/repos/setup';
 
@@ -64,6 +65,22 @@ export async function rescheduleReminders(store: Store): Promise<number> {
     });
     count += 1;
     if (count >= 40) break;
+  }
+  // FDs, RDs, bonds... a week before they mature, so the money doesn't sit idle.
+  for (const a of upcomingMaturities(store, today(), 30)) {
+    const date = a.maturityDate!;
+    const remindOn = addDays(date, -7) > today() ? addDays(date, -7) : date;
+    const when = fromISODate(remindOn);
+    when.setHours(9, 0, 0, 0);
+    if (when.getTime() <= now) continue;
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `${a.name} matures ${remindOn === date ? 'today' : `on ${date.slice(8)}/${date.slice(5, 7)}`}`,
+        body: 'Decide where the money goes next: renew, a goal, or your next SIP.',
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
+    });
+    count += 1;
   }
   return count;
 }

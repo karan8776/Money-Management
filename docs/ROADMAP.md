@@ -93,6 +93,24 @@ Offline has four weaknesses. Here is how the app handles each:
   - No analytics; Android cloud auto-backup disabled.
 - Light and dark theme, Indian number format (₹1,23,456 · ₹1.2L · ₹3.4Cr).
 
+## Phase 3 (part 1) — Goals & net worth ✅ (built)
+
+- **Goals** (More → Goals, and a card on Home):
+  - Templates: emergency fund, house down payment, child's education, car, holiday, retirement, wedding, or your own. Each comes with sensible inflation and return assumptions (education 10% inflation, retirement 11% return...), all editable.
+  - The target is entered in today's money and **inflated to the target date**; the app shows the **monthly SIP needed** (rounded to whole rupees), and whether you are **on track, behind, not started, reached, or past the date**, with a plain-language next step.
+  - Suggested targets from your own spending: emergency fund = 6 × monthly spending, retirement = 25 years of spending.
+  - Progress comes from **linked accounts** (an RD, a SIP's fund, a savings account: their whole value counts) plus **money set aside** on the goal itself.
+  - **Recent pace**: transfers into linked accounts and money set aside over the last 3 months, projected to the target date.
+  - **Month-end surplus**: last month's income minus spending can be assigned to goals in one tap, split by what each goal needs. Each goal gets one entry per month (`gc-<goal>-<month>`), so two phones assigning the same month don't double-count.
+- **Net worth & investments** (More → Net worth, or tap net worth on Home / Accounts):
+  - Investment accounts now say what they hold: mutual fund, stocks, FD, RD, PPF, EPF, NPS, gold/SGB, property, other, with an asset class (equity, debt, gold, property), "invested since", maturity date and interest rate.
+  - **Valuations**: enter the current value now and then (from your fund app, CAS, passbook). The value includes everything up to that date; SIPs recorded later as transfers are added on top until the next update. Loans and cards count as debts.
+  - Invested vs value, gain, and **XIRR** per investment and for the whole portfolio, computed from the real dated transfers.
+  - Net worth **trend** by month end, a breakdown (bank & cash, investments, property, cards & loans).
+  - **Asset allocation** vs a target mix (default 60/30/10 equity/debt/gold, editable) with a rebalancing hint when a class is more than 5 points off.
+  - **Maturing soon** list and a reminder a week before an FD/RD/bond matures.
+- Not built yet: CAMS/KFintech CAS import, insurance maturity reminders, the optional AMFI NAV refresh.
+
 ## Phase 2 — Automation (Android)
 
 - **Bank / UPI / card SMS auto-capture**:
@@ -106,7 +124,7 @@ Offline has four weaknesses. Here is how the app handles each:
 - **Home-screen widget**: month's spend and a quick-add button.
 - **Receipt scan**: on-device ML Kit text recognition fills in the amount and merchant.
 
-## Phase 3 — Insights & growth
+## Phase 3 (part 2) — Insights & growth
 
 - **Insights feed**:
   - Weekend vs weekday spending.
@@ -115,16 +133,6 @@ Offline has four weaknesses. Here is how the app handles each:
   - Unused subscriptions.
   - Month-in-review with three concrete actions.
 - **Cash-flow forecast**: expected month-end balance from recurring items and your average daily spend, plus a "safe to spend today" figure.
-- **Goals**:
-  - Emergency fund (6 months), house down payment, child's education, car, travel, retirement.
-  - The monthly SIP each needs, inflation-adjusted, with progress tracking.
-  - Surplus at month end can be assigned to goals.
-- **Net worth & investments**:
-  - Mutual funds, stocks, FD/RD, PPF, EPF, NPS, gold/SGB, real estate, loans.
-  - CAMS/KFintech CAS statement import (parsed on the phone).
-  - XIRR returns.
-  - Asset allocation vs a target, with rebalancing hints.
-  - FD/insurance maturity reminders.
 - **Debt planner**: EMI tracking, prepayment simulator (interest saved, tenure cut), avalanche vs snowball payoff.
 - **Calculators**: SIP, step-up SIP, lumpsum, FD/RD, PPF, EMI, FIRE number, retirement corpus, inflation.
 - **Financial health score**: savings rate, emergency months, debt-to-income, insurance adequacy (term cover ~10–15× income, family health cover), investment rate.

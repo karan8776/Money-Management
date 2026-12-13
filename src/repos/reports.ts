@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
-import { accounts, transactions, type Account } from '@/db/schema';
+import { accounts, transactions, valuations, type Account } from '@/db/schema';
 import type { Store } from '@/db/store';
 import type { ISODate } from '@/domain/dates';
 import type { Period } from '@/domain/period';
@@ -144,8 +144,14 @@ export function uncategorizedCount(store: Store, p: Period): number {
 
 export interface AccountBalance {
   account: Account;
-  /** Positive = money you have; negative = money you owe (cards, loans). */
+  /** Book balance. Positive = money you have; negative = money you owe (cards, loans). */
   balance: number;
+  /** Market value: the latest valuation plus flows after it, or the balance when never valued. */
+  value: number;
+  /** Opening balance + transfers in − transfers out (the cost of an investment). */
+  invested: number;
+  /** Date of the valuation behind `value`, if any. */
+  valuedOn: ISODate | null;
 }
 
 /** Balance = opening + income − expenses − transfers out + transfers in, up to `asOf` (inclusive). */
@@ -163,16 +169,63 @@ export function accountBalances(store: Store, asOf?: ISODate): AccountBalance[] 
     .groupBy(transactions.accountId, transactions.toAccountId, transactions.kind)
     .all();
   const delta = new Map<string, number>();
-  const add = (id: string | null, v: number) => id && delta.set(id, (delta.get(id) ?? 0) + v);
+  const moved = new Map<string, number>();
+  const add = (m: Map<string, number>, id: string | null, v: number) => id && m.set(id, (m.get(id) ?? 0) + v);
   for (const f of flows) {
-    if (f.kind === 'income') add(f.accountId, f.total);
-    else if (f.kind === 'expense') add(f.accountId, -f.total);
+    if (f.kind === 'income') add(delta, f.accountId, f.total);
+    else if (f.kind === 'expense') add(delta, f.accountId, -f.total);
     else {
-      add(f.accountId, -f.total);
-      add(f.toAccountId, f.total);
+      add(delta, f.accountId, -f.total);
+      add(delta, f.toAccountId, f.total);
+      add(moved, f.accountId, -f.total);
+      add(moved, f.toAccountId, f.total);
     }
   }
-  return listAccounts(store).map((a) => ({ account: a, balance: a.openingBalance + (delta.get(a.id) ?? 0) }));
+  const latest = latestValuations(store, asOf);
+  return listAccounts(store).map((a) => {
+    const balance = a.openingBalance + (delta.get(a.id) ?? 0);
+    const v = latest.get(a.id);
+    const value = v ? v.value + flowsBetween(store, a.id, v.date, asOf) : balance;
+    return { account: a, balance, value, invested: a.openingBalance + (moved.get(a.id) ?? 0), valuedOn: v?.date ?? null };
+  });
+}
+
+/** The newest valuation per account on or before `asOf`. */
+export function latestValuations(store: Store, asOf?: ISODate): Map<string, { date: ISODate; value: number }> {
+  const rows = store.read
+    .select({ accountId: valuations.accountId, date: valuations.date, value: valuations.value, hlc: valuations.hlc })
+    .from(valuations)
+    .where(and(eq(valuations.deleted, false), asOf ? lte(valuations.date, asOf) : undefined))
+    .all();
+  const out = new Map<string, { date: ISODate; value: number; hlc: string }>();
+  for (const r of rows) {
+    const prev = out.get(r.accountId);
+    if (!prev || r.date > prev.date || (r.date === prev.date && r.hlc > prev.hlc)) out.set(r.accountId, r);
+  }
+  return out;
+}
+
+/** Net money into an account after `after` (exclusive) up to `until` (inclusive). */
+function flowsBetween(store: Store, accountId: string, after: ISODate, until?: ISODate): number {
+  const row = store.read
+    .select({
+      total: sql<number>`coalesce(sum(case
+        when ${transactions.kind} = 'income' then ${transactions.amount}
+        when ${transactions.kind} = 'expense' then -${transactions.amount}
+        when ${transactions.toAccountId} = ${accountId} then ${transactions.amount}
+        else -${transactions.amount} end), 0)`,
+    })
+    .from(transactions)
+    .where(
+      and(
+        notDeleted,
+        or(eq(transactions.accountId, accountId), eq(transactions.toAccountId, accountId)),
+        gt(transactions.date, after),
+        until ? lte(transactions.date, until) : undefined,
+      ),
+    )
+    .get();
+  return row?.total ?? 0;
 }
 
 /** Cash you can reach quickly: bank, cash and wallet balances. */
@@ -183,7 +236,7 @@ export function liquidBalance(balances: AccountBalance[]): number | null {
 }
 
 export function netWorth(balances: AccountBalance[]): number {
-  return balances.reduce((s, b) => s + b.balance, 0);
+  return balances.reduce((s, b) => s + b.value, 0);
 }
 
 export function accountById(store: Store, id: string): Account | undefined {

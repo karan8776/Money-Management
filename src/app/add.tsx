@@ -25,7 +25,7 @@ export default function AddTransaction() {
   const store = useStore();
   const theme = useTheme();
   const t = useTone();
-  const params = useLocalSearchParams<{ id?: string; kind?: TxKind }>();
+  const params = useLocalSearchParams<{ id?: string; kind?: TxKind; toAccountId?: string }>();
   const editing = params.id ? getTransaction(store, params.id) : undefined;
 
   const accounts = useMemo(() => listAccounts(store), [store]);
@@ -40,10 +40,12 @@ export default function AddTransaction() {
   const [merchant, setMerchant] = useState(editing?.merchant ?? '');
   const [note, setNote] = useState(editing?.note ?? '');
   const [date, setDate] = useState(editing?.date ?? today());
+  const presetTo = accounts.find((a) => a.id === params.toAccountId)?.id ?? null;
   const [accountId, setAccountId] = useState(
-    editing?.accountId ?? (accounts.find((a) => a.id === lastAccount)?.id || accounts[0]?.id || ''),
+    editing?.accountId ??
+      (accounts.find((a) => a.id === lastAccount && a.id !== presetTo)?.id || accounts.find((a) => a.id !== presetTo)?.id || ''),
   );
-  const [toAccountId, setToAccountId] = useState<string | null>(editing?.toAccountId ?? null);
+  const [toAccountId, setToAccountId] = useState<string | null>(editing?.toAccountId ?? presetTo);
   const [memberId, setMemberId] = useState<string | null>(editing?.memberId ?? meId);
   const [isShared, setIsShared] = useState(editing?.isShared ?? true);
   const [showAllCats, setShowAllCats] = useState(false);

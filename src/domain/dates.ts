@@ -71,3 +71,18 @@ export function formatDayHeading(s: ISODate, todayISO: ISODate = today()): strin
   const sameYear = s.slice(0, 4) === todayISO.slice(0, 4);
   return `${wd}, ${formatDate(s, !sameYear)}`;
 }
+
+/** Accepts "YYYY-MM-DD" (or "DD/MM/YYYY") typed by a person; returns null when it isn't a real date. */
+export function parseDateInput(input: string): ISODate | null {
+  const t = input.trim();
+  let y: number, m: number, d: number;
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+  if (match) [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  else {
+    match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
+    if (!match) return null;
+    [d, m, y] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  }
+  if (m < 1 || m > 12 || d < 1 || d > daysInMonth(y, m) || y < 1900 || y > 2200) return null;
+  return `${y}-${pad(m)}-${pad(d)}`;
+}

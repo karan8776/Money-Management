@@ -22,6 +22,9 @@ export default function Accounts() {
           Net worth (what you have − what you owe)
         </Text>
         <Money value={netWorth(balances)} variant="headlineMedium" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
+        <Text variant="labelLarge" style={{ color: theme.colors.primary, marginTop: 4 }} onPress={() => router.push('/networth')}>
+          See breakdown, trend & investments ›
+        </Text>
       </Card>
       {ACCOUNT_TYPES.map((type) => {
         const list = balances.filter((b) => b.account.type === type.type);
@@ -35,7 +38,11 @@ export default function Accounts() {
               {list.map((b, i) => (
                 <TouchableRipple
                   key={b.account.id}
-                  onPress={() => router.push({ pathname: '/accounts/edit', params: { id: b.account.id } })}
+                  onPress={() =>
+                    b.account.type === 'investment'
+                      ? router.push({ pathname: '/networth/investment', params: { id: b.account.id } })
+                      : router.push({ pathname: '/accounts/edit', params: { id: b.account.id } })
+                  }
                   style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant } : undefined}
                 >
                   <View style={styles.row}>
@@ -50,7 +57,7 @@ export default function Accounts() {
                         {b.account.isPrivate ? ' · private to this phone' : ''}
                       </Text>
                     </View>
-                    <Money value={b.balance} kind={b.balance < 0 ? 'expense' : undefined} variant="bodyLarge" style={{ fontWeight: '600' }} />
+                    <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} variant="bodyLarge" style={{ fontWeight: '600' }} />
                   </View>
                 </TouchableRipple>
               ))}

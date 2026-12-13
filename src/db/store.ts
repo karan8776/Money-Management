@@ -218,10 +218,28 @@ export class Store {
           dirty.set(`${c.t}\u0000${c.r}`, { t: c.t, r: c.r });
         }
       }
-      for (const { t, r } of dirty.values()) this.materialize(t, r);
+      // Tables from a newer app version stay in crdt_fields until this app learns them.
+      for (const { t, r } of dirty.values()) if (isKnownTable(t)) this.materialize(t, r);
     });
     if (applied) this.notify();
     return { applied, rows: dirty.size };
+  }
+
+  /**
+   * After an app update, rebuilds every row from its stored fields, so columns and
+   * tables received from a newer partner app before this update now appear.
+   * Runs once per schema version.
+   */
+  upgradeTo(schemaVersion: number): void {
+    const key = 'schemaVersion';
+    if (this.getDevice(key) === String(schemaVersion)) return;
+    this.batch(() => {
+      for (const table of Object.keys(syncedTables) as SyncedTableName[]) {
+        const ids = this.q.selectDistinct({ r: crdtFields.rowId }).from(crdtFields).where(eq(crdtFields.tbl, table)).all();
+        for (const { r } of ids) this.materialize(table, r);
+      }
+      this.setDevice(key, String(schemaVersion));
+    });
   }
 
   /** Newest timestamp held per device. */
@@ -240,9 +258,13 @@ export class Store {
    * Changes the other side has not seen, given its knowledge.
    * With `excludePrivate`, private accounts and everything recorded in them stay on this phone.
    */
-  changesSince(seen: Knowledge, opts: { excludePrivate: boolean }): Change[] {
+  changesSince(seen: Knowledge, opts: { excludePrivate: boolean; fullTables?: string[] }): Change[] {
     const nodes = this.q.selectDistinct({ node: crdtFields.node }).from(crdtFields).all();
     const rows: (typeof crdtFields.$inferSelect)[] = [];
+    // Tables the partner's app did not know yet: send all of them, whatever its knowledge says.
+    const full = opts.fullTables ?? [];
+    if (full.length) rows.push(...this.q.select().from(crdtFields).where(inArray(crdtFields.tbl, full)).all());
+    const fullSet = new Set(full);
     for (const { node } of nodes) {
       const after = seen[node];
       rows.push(
@@ -250,7 +272,8 @@ export class Store {
           .select()
           .from(crdtFields)
           .where(after ? and(eq(crdtFields.node, node), gt(crdtFields.hlc, after)) : eq(crdtFields.node, node))
-          .all(),
+          .all()
+          .filter((f) => !fullSet.has(f.tbl)),
       );
     }
     let filtered = rows;
@@ -264,7 +287,7 @@ export class Store {
   }
 
   private privateRowKeys(): Set<string> {
-    const { accounts, transactions, recurringRules } = schema;
+    const { accounts, transactions, recurringRules, valuations } = schema;
     const priv = this.q.select({ id: accounts.id }).from(accounts).where(eq(accounts.isPrivate, true)).all();
     const keys = new Set<string>();
     if (!priv.length) return keys;
@@ -282,6 +305,8 @@ export class Store {
       .where(or(inArray(recurringRules.accountId, ids), inArray(recurringRules.toAccountId, ids)))
       .all();
     for (const r of rules) keys.add(`recurring_rules\u0000${r.id}`);
+    const vals = this.q.select({ id: valuations.id }).from(valuations).where(inArray(valuations.accountId, ids)).all();
+    for (const v of vals) keys.add(`valuations\u0000${v.id}`);
     return keys;
   }
 
@@ -321,11 +346,18 @@ export class Store {
   }
 }
 
+const PHONE_ONLY_TABLES = new Set(['crdt_fields', 'sync_peers', 'device_kv']);
+
+function isKnownTable(t: string): t is SyncedTableName {
+  return Object.prototype.hasOwnProperty.call(syncedTables, t);
+}
+
 function isValidChange(c: Change): boolean {
   return (
     !!c &&
     typeof c.t === 'string' &&
-    Object.prototype.hasOwnProperty.call(syncedTables, c.t) &&
+    // Unknown tables (from a newer app) are kept too, so nothing is lost before this phone updates.
+    (isKnownTable(c.t) || (/^[a-z][a-z0-9_]{0,39}$/.test(c.t) && !PHONE_ONLY_TABLES.has(c.t))) &&
     typeof c.r === 'string' &&
     c.r.length > 0 &&
     typeof c.c === 'string' &&

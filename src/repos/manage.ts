@@ -1,6 +1,6 @@
 import { eq, or } from 'drizzle-orm';
 
-import { accounts, recurringRules, transactions, type AccountType, type CategoryGroup, type CategoryKind } from '@/db/schema';
+import { accounts, recurringRules, transactions, valuations, type AccountType, type AssetClass, type InvestKind, type CategoryGroup, type CategoryKind } from '@/db/schema';
 import type { Store } from '@/db/store';
 
 export interface AccountInput {
@@ -10,6 +10,12 @@ export interface AccountInput {
   openingBalance: number;
   creditLimit?: number | null;
   isPrivate?: boolean;
+  investKind?: InvestKind | null;
+  assetClass?: AssetClass | null;
+  startDate?: string | null;
+  maturityDate?: string | null;
+  rateBp?: number | null;
+  goalId?: string | null;
 }
 
 export function saveAccount(store: Store, input: AccountInput, id?: string): string {
@@ -36,6 +42,8 @@ export function saveAccount(store: Store, input: AccountInput, id?: string): str
         .where(or(eq(recurringRules.accountId, id), eq(recurringRules.toAccountId, id)))
         .all();
       for (const r of rules) store.restamp('recurring_rules', r.id);
+      const vals = store.read.select({ id: valuations.id }).from(valuations).where(eq(valuations.accountId, id)).all();
+      for (const v of vals) store.restamp('valuations', v.id);
     }
   });
   return id;

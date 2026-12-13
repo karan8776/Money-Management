@@ -41,5 +41,7 @@ export async function openStore(): Promise<Store> {
     node = newNodeId();
     db.insert(deviceKv).values({ key: 'node', value: node }).run();
   }
-  return new Store(db as unknown as Db, node);
+  const store = new Store(db as unknown as Db, node);
+  store.upgradeTo(migrations.journal.entries.length);
+  return store;
 }

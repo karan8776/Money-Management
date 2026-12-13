@@ -44,6 +44,14 @@ export default function More() {
       </Card>
 
       <Text variant="labelLarge" style={styles.group}>
+        Plan & grow
+      </Text>
+      <Card padded={false}>
+        {item('Goals', 'Emergency fund, house, education, retirement', 'flag-checkered', '/goals')}
+        {item('Net worth & investments', 'Mutual funds, FDs, PPF, gold, property; returns', 'chart-areaspline', '/networth')}
+      </Card>
+
+      <Text variant="labelLarge" style={styles.group}>
         Money setup
       </Text>
       <Card padded={false}>

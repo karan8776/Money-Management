@@ -9,11 +9,13 @@ import type { Insight } from '@/domain/insights';
 import { formatINR } from '@/domain/money';
 import { daysSinceBackup } from '@/platform/startup';
 import { buildDashboard } from '@/repos/dashboard';
+import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { DEVICE, listMembers, SETTINGS } from '@/repos/setup';
 import { accountIcon } from '@/seed/defaults';
 import { Donut, TrendBars } from '@/ui/charts';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
+import { GoalRow } from '@/ui/goal-card';
 
 export default function Home() {
   const theme = useTheme();
@@ -30,6 +32,8 @@ export default function Home() {
   const meName = useQuery((s) => members.find((m) => m.id === s.getDevice(DEVICE.meMemberId))?.name, [members]);
   const familyName = useQuery((s) => s.getFamilySetting(SETTINGS.familyName, 'Family'));
   const backupDays = useQuery(daysSinceBackup);
+  const goals = useQuery((s) => goalViews(s, today()).filter((v) => v.plan.status !== 'achieved'));
+  const surplus = useQuery((s) => lastMonthSurplus(s, today()));
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const overall = d.budgets.find((b) => b.budget.categoryId === null);
@@ -227,6 +231,27 @@ export default function Home() {
           </>
         ) : null}
 
+        {/* Goals */}
+        {goals.length ? (
+          <>
+            <SectionTitle
+              title="Goals"
+              action={
+                <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/goals')}>
+                  {surplus.unassigned > 0 && offset === 0 ? 'Assign savings' : 'All goals'}
+                </Text>
+              }
+            />
+            <Card>
+              <View style={{ gap: 4 }}>
+                {goals.slice(0, 3).map((v) => (
+                  <GoalRow key={v.goal.id} view={v} compact />
+                ))}
+              </View>
+            </Card>
+          </>
+        ) : null}
+
         {/* Members */}
         {members.length > 1 && d.totals.expense > 0 ? (
           <>
@@ -280,15 +305,19 @@ export default function Home() {
                   {b.account.type === 'credit_card' ? (b.balance < 0 ? 'Amount due' : 'No dues') : b.account.type.replace('_', ' ')}
                 </Text>
               </View>
-              <Money value={b.balance} kind={b.balance < 0 ? 'expense' : undefined} variant="bodyMedium" style={{ fontWeight: '600' }} />
+              <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} variant="bodyMedium" style={{ fontWeight: '600' }} />
             </Pressable>
           ))}
-          <View style={[styles.listRow, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}>
+          <Pressable
+            onPress={() => router.push('/networth')}
+            style={[styles.listRow, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
+          >
             <Text variant="bodyMedium" style={{ flex: 1, fontWeight: '700' }}>
               Net worth
             </Text>
             <Money value={d.netWorth} variant="titleMedium" style={{ fontWeight: '800' }} />
-          </View>
+            <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
+          </Pressable>
         </Card>
 
         <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center', marginTop: 8 }]}>

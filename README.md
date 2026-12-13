@@ -5,6 +5,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
 
 - **No server, no account, no cloud.** Data lives encrypted on your phones.
 - **Two phones, one family.** Share an encrypted sync file (WhatsApp / Nearby Share) and edits merge automatically.
+- **Goals & net worth.** Inflation-adjusted goals with the monthly SIP each needs, investments with XIRR returns, net
+  worth over time and asset allocation.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.
 
 See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the feature list and plan, and

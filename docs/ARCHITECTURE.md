@@ -17,9 +17,9 @@
 ```
 src/
   app/        screens (Expo Router). (tabs)/ = Home, Activity, Budgets, More
-  domain/     pure logic: money, dates, periods, budgets, recurring, insights
+  domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation
   db/         schema, Store (the single write path), client (opens the encrypted DB)
-  repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard
+  repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing
@@ -36,8 +36,13 @@ drizzle/      generated SQL migrations
 Money is stored as **integer paise**. Dates are local `YYYY-MM-DD` strings.
 
 Synced family tables (`members`, `accounts`, `categories`, `transactions`, `budgets`, `recurring_rules`,
-`family_settings`) all have `id`, `hlc` (latest change) and `deleted` (tombstone). Rows are never hard-deleted, so
+`family_settings`, `valuations`, `goals`, `goal_contributions`) all have `id`, `hlc` (latest change) and `deleted` (tombstone). Rows are never hard-deleted, so
 deletions sync too.
+
+Investments are accounts of type `investment` (with `invest_kind`, `asset_class`, `start_date`, `maturity_date`,
+`rate_bp`). Their cost is the opening balance plus net transfers; their market value is the latest row in `valuations`
+(id `val-<account>-<date>`) plus every flow after that date. Any account can carry a `goal_id`; a goal's progress is the
+value of its linked accounts plus its `goal_contributions` (money set aside).
 
 Phone-only tables:
 - `crdt_fields`: the newest value and timestamp of every synced field.
@@ -61,12 +66,17 @@ Phone-only tables:
    - budgets `budget-<category>`
    - auto-posted recurring items `rec-<rule>-<date>`
    - imported statement rows `imp-<hash of account, date, amount, direction, reference or narration, n-th occurrence>`
+   - valuations `val-<account>-<date>`, month-end surplus assignments `gc-<goal>-<period start>`
 
    Two phones doing the same thing offline therefore converge to one row.
-5. **Private accounts** (and their transactions and rules) are filtered out of sync files. Making one shared re-stamps its
+5. **Private accounts** (and their transactions, rules and valuations) are filtered out of sync files. Making one shared re-stamps its
    history so the partner receives it. Shared → private is not allowed, because the partner already has the data.
-6. **Forward compatibility.** Fields for columns this app version doesn't know are kept in `crdt_fields`, and they appear
-   after an upgrade.
+6. **Forward compatibility.**
+   - Fields for columns *and tables* this app version doesn't know are kept in `crdt_fields`. After an app update,
+     `Store.upgradeTo(schemaVersion)` rebuilds every row once, so they appear.
+   - Each sync file lists the tables the sender's app knows, saved per partner in `sync_peers.tables`. Apps before
+     goals/net worth dropped changes to unknown tables but still counted them as seen, so a table a partner hasn't
+     reported knowing is sent **in full** until its file lists it. Updating one phone first is therefore safe.
 
 Transport is pluggable. Phase 1 uses files through the share sheet. Phase 2 adds a LAN transport (QR pairing, TCP) that
 carries exactly the same change sets.
@@ -84,7 +94,7 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 66 unit tests.
+- `npm test`: 81 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
@@ -92,7 +102,15 @@ carries exactly the same change sets.
   - Join, sync both ways and restore through the real file format; CSV round-trip and duplicate skipping.
   - Statement import: `.xls` (including a 600-row file with continued shared strings), `.xlsx`, HTML and CSV fixtures; Indian date/amount formats; narration → merchant; duplicate and re-import detection; balance reconciliation.
   - Recurring posting that is idempotent across runs.
+  - XIRR (lump sum, monthly SIP, loss, too-short history); goal inflation, needed SIP, status and surplus split; asset
+    allocation hints.
+  - Investment value from valuation + later transfers, same-day valuations collapsing to one row, net worth summary and
+    month-end history, maturities; goal progress from linked accounts, set-aside money and pace; surplus assignment.
+  - Goals and valuations syncing to a partner with private valuations kept home; full resend to an older app; changes
+    for unknown tables kept.
 - `npm run typecheck`, `npm run lint`.
 - The web preview (`npm run web`) was driven with Playwright through the full flow:
   - onboarding, adding expenses, home, activity, budgets, recurring, sync file export, CSV export, dark mode;
   - a second browser **joining with the sync file** (wrong passphrase rejected, right one imports).
+  - goals (create from templates, link accounts, set money aside, assign last month's surplus), investments (add,
+    update value, history), net worth trend and allocation, in light and dark mode.
