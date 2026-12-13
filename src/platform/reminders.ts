@@ -8,6 +8,7 @@ import { formatINR } from '@/domain/money';
 import { upcomingPremiums } from '@/repos/insurance';
 import { upcomingMaturities } from '@/repos/networth';
 import { upcomingItems } from '@/repos/recurring';
+import { taxNudge } from '@/repos/tax';
 import { DEVICE } from '@/repos/setup';
 
 /**
@@ -97,6 +98,23 @@ export async function rescheduleReminders(store: Store): Promise<number> {
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
     });
     count += 1;
+  }
+  // Tax: on 1 March, if investing or switching regime would still save something this year.
+  const march = `${today().slice(0, 4)}-03-01`;
+  if (march > today() && march <= addDays(today(), 30)) {
+    const nudge = taxNudge(store, today());
+    const when = fromISODate(march);
+    when.setHours(9, 0, 0, 0);
+    if (nudge && nudge.kind !== 'setup' && when.getTime() > now) {
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: nudge.kind === 'invest' ? `Tax: invest ${formatINR(nudge.amount)} by 31 March` : 'Tax: check your regime before 31 March',
+          body: `It saves ${nudge.name} about ${formatINR(nudge.saves)} this year. Open the Tax helper for details.`,
+        },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, channelId: CHANNEL },
+      });
+      count += 1;
+    }
   }
   return count;
 }

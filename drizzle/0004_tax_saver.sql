@@ -1,0 +1,1 @@
+ALTER TABLE `accounts` ADD `tax_saver` integer DEFAULT false NOT NULL;

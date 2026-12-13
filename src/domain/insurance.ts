@@ -62,3 +62,30 @@ export function isActivePolicy(p: { endDate: ISODate | null }, today: ISODate): 
 export function isLifeCover(kind: PolicyKind): boolean {
   return kind === 'term' || kind === 'life';
 }
+
+/**
+ * Premium dates in [from, to), stepping from the known due date in both directions by the frequency.
+ * A single premium counts on its date. Nothing on or after the end date.
+ */
+export function premiumDatesBetween(
+  p: { dueDate: ISODate | null; frequency: PremiumFrequency; endDate: ISODate | null },
+  from: ISODate,
+  to: ISODate,
+): ISODate[] {
+  if (!p.dueDate) return [];
+  const inForce = (d: ISODate) => !p.endDate || d < p.endDate;
+  const step = frequencyMonths(p.frequency);
+  if (!step) return p.dueDate >= from && p.dueDate < to && inForce(p.dueDate) ? [p.dueDate] : [];
+  const day = Number(p.dueDate.slice(8, 10));
+  const [y0, m0] = p.dueDate.split('-').map(Number);
+  const [y1, m1] = from.split('-').map(Number);
+  // Start a step or two before `from`, then walk forward.
+  let n = Math.floor(((y1 - y0) * 12 + (m1 - m0)) / step) - 1;
+  const out: ISODate[] = [];
+  for (let guard = 0; guard < 40; guard++, n++) {
+    const d = addMonths(p.dueDate, n * step, day);
+    if (d >= to) break;
+    if (d >= from && inForce(d)) out.push(d);
+  }
+  return out;
+}

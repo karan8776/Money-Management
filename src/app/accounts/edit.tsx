@@ -18,6 +18,9 @@ import { muted } from '@/ui/components';
 import { useStore } from '@/ui/data';
 import { goBack } from '@/ui/nav';
 
+/** Investments that may or may not count towards 80C (ELSS vs other funds, tax-saver vs ordinary FDs). */
+const TAX_SAVER_KINDS: InvestKind[] = ['mutual_fund', 'fd', 'other'];
+
 export default function EditAccount() {
   const store = useStore();
   const theme = useTheme();
@@ -35,6 +38,7 @@ export default function EditAccount() {
   const [maturityDate, setMaturityDate] = useState(existing?.maturityDate ?? '');
   const [rate, setRate] = useState(bpToInput(existing?.rateBp));
   const [goalId, setGoalId] = useState<string | null>(existing?.goalId ?? null);
+  const [taxSaver, setTaxSaver] = useState(existing?.taxSaver ?? false);
   const invest = type === 'investment';
   const kindInfo = investKindInfo(investKind);
   const [ownerId, setOwnerId] = useState<string | null>(existing?.ownerId ?? null);
@@ -75,6 +79,7 @@ export default function EditAccount() {
           assetClass: invest ? assetClass : null,
           startDate: invest ? start : null,
           maturityDate: invest ? maturity : null,
+          taxSaver: invest && TAX_SAVER_KINDS.includes(investKind) ? taxSaver : false,
           rateBp,
           goalId: owes ? null : goalId,
           emi: owes ? emiPaise : null,
@@ -131,6 +136,21 @@ export default function EditAccount() {
               </Chip>
             ))}
           </View>
+          {TAX_SAVER_KINDS.includes(investKind) ? (
+            <View style={[styles.row, { gap: 12 }]}>
+              <View style={{ flex: 1 }}>
+                <Text variant="bodyLarge">Tax saver (80C)</Text>
+                <Text variant="bodySmall" style={muted(theme)}>
+                  An ELSS fund, a 5-year tax-saver FD, NSC or Sukanya Samriddhi. Money put in counts in the Tax helper.
+                </Text>
+              </View>
+              <Switch value={taxSaver} onValueChange={setTaxSaver} />
+            </View>
+          ) : investKind === 'ppf' || investKind === 'epf' || investKind === 'nps' ? (
+            <Text variant="bodySmall" style={muted(theme)}>
+              {investKind === 'nps' ? 'Counts for NPS deductions (80CCD) in the Tax helper.' : 'Counts towards 80C in the Tax helper.'}
+            </Text>
+          ) : null}
           <Text variant="labelLarge">Asset class</Text>
           <View style={styles.chips}>
             {ASSET_CLASSES.map((c) => (

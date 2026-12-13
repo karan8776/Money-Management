@@ -13,6 +13,7 @@ import { cashFlow, type CashFlow } from '@/repos/forecast';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { healthReport } from '@/repos/health';
 import { insightsFeed } from '@/repos/insights';
+import { taxNudge, type TaxNudge } from '@/repos/tax';
 import { DEVICE, listMembers, monthStartDay, SETTINGS } from '@/repos/setup';
 import { accountIcon } from '@/seed/defaults';
 import { Donut, TrendBars } from '@/ui/charts';
@@ -41,6 +42,7 @@ export default function Home() {
   const surplus = useQuery((s) => lastMonthSurplus(s, today()));
   const health = useQuery((s) => healthReport(s, today()));
   const cash = useQuery((s) => (offset === 0 ? cashFlow(s, today()) : null), [offset]);
+  const tax = useQuery((s) => (offset === 0 ? taxNudge(s, today()) : null), [offset]);
   const healthColor = useHealthColor();
   // Last month's review, for the first days of a new month until it is opened.
   const review = useQuery(
@@ -296,6 +298,9 @@ export default function Home() {
           </TouchableRipple>
         ) : null}
 
+        {/* Tax season (December to March) */}
+        {tax ? <TaxCard nudge={tax} /> : null}
+
         {/* Goals */}
         {goals.length ? (
           <>
@@ -420,6 +425,46 @@ function ForecastCard({ cf }: { cf: CashFlow }) {
           <Money value={f.safeToday ?? f.endBalance} variant="titleLarge" style={{ fontWeight: '800' }} />
           <Text variant="bodySmall" style={[muted(theme), f.status !== 'ok' && { color }]} numberOfLines={1}>
             {subtitle}
+          </Text>
+        </View>
+        <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
+      </Card>
+    </TouchableRipple>
+  );
+}
+
+function TaxCard({ nudge: n }: { nudge: TaxNudge }) {
+  const theme = useTheme();
+  const t = useTone();
+  const hidden = useHideAmounts();
+  const inr = (p: number) => (hidden ? '₹ ••••' : formatINR(p));
+  const left = n.daysLeft > 0 ? ` · ${n.daysLeft} days left` : '';
+  const [title, body] =
+    n.kind === 'invest'
+      ? [`Invest ${inr(n.amount)} more by 31 March`, `Saves ${n.name} ${inr(n.saves)} in tax under the old regime${left}`]
+      : n.kind === 'switch'
+        ? [`The other regime saves ${n.name} ${inr(n.saves)}`, `Tell your employer, or choose it when you file${left}`]
+        : ['Old or new tax regime?', `See which costs less, and what’s worth investing before 31 March${left}`];
+  const color = n.kind === 'setup' ? theme.colors.primary : t.income;
+  return (
+    <TouchableRipple
+      onPress={() => router.push(n.kind === 'setup' ? '/tax' : { pathname: '/tax/member', params: { id: n.memberId } })}
+      style={{ borderRadius: 20 }}
+      accessibilityLabel="Tax helper"
+    >
+      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <View style={[styles.insightIcon, { backgroundColor: `${color}1F` }]}>
+          <Icon name="file-percent-outline" color={color} size={22} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="labelLarge" style={muted(theme)}>
+            Tax
+          </Text>
+          <Text variant="titleSmall" style={{ fontWeight: '700' }}>
+            {title}
+          </Text>
+          <Text variant="bodySmall" style={muted(theme)} numberOfLines={2}>
+            {body}
           </Text>
         </View>
         <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />

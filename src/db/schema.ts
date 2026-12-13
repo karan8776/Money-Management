@@ -52,6 +52,8 @@ export const accounts = sqliteTable('accounts', {
   startDate: text('start_date'),
   /** FD/RD/PPF/bond maturity. */
   maturityDate: text('maturity_date'),
+  /** Counts towards 80C (ELSS fund, 5-year tax-saver FD, NSC, Sukanya Samriddhi...). PPF and EPF always do. */
+  taxSaver: integer('tax_saver', { mode: 'boolean' }).notNull().default(false),
   /** Interest rate in basis points (7.1% = 710). Investments, loans and credit cards. */
   rateBp: integer('rate_bp'),
   // Loans and credit cards. The balance owed is the account balance (negative).

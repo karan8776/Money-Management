@@ -13,6 +13,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   with the next step to take; term and health policies with "is it enough?" and premium reminders.
 - **Cash-flow forecast.** Your expected balance on the last day of the month from salary, bills, EMIs, SIPs and your
   usual spending, a warning before money runs short, and how much is safe to spend today.
+- **Tax helper.** Old vs new regime for each of you, with 80C, 80D, NPS, home-loan and rent figures taken from your
+  records, what's still worth investing before 31 March, and tax still to pay against TDS.
 - **Insights feed.** A month-in-review with three things to do, weekend vs weekday spending, the shops that take the
   most, raises that get spent (lifestyle creep), and subscriptions to keep or cancel.
 - **Backups & export.** Encrypted backup file, CSV export/import for Excel or Google Sheets.

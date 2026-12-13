@@ -155,7 +155,7 @@ Offline has four weaknesses. Here is how the app handles each:
   - A reminder a week before each premium or renewal is due.
   - "We don't have any insurance" lets the score count no cover instead of leaving insurance unscored.
 
-## Phase 3 (part 3) — Insights & growth
+## Phase 3 (part 3) — Insights, cash flow & tax ✅
 
 - **Insights feed** ✅ (built; More → Insights, or "All" next to Insights on Home):
   - Patterns use **everyday spending** over the last 90 days: rent, EMIs, bills, fees, insurance, family support,
@@ -196,7 +196,33 @@ Offline has four weaknesses. Here is how the app handles each:
   - Warns when money may **run short** before the next income, or the month will end below the amount to keep.
   - Rent, fees or EMIs paid by hand without a recurring bill are pointed out, with a button that opens a prefilled bill.
 - **Financial health score** ✅ (built, see below).
-- **Tax helper**: 80C/80D tracker (ELSS, PPF, EPF, LIC, health insurance) and an old vs new regime comparison. Rules live in a per-financial-year data file so they can be updated.
+- **Tax helper** ✅ (built; More → Tax helper, and a card on Home from December to March):
+  - **Old vs new regime** for each person: the tax under both for the whole year, which costs less and by how much,
+    with the full working (income, each deduction, taxable income, slab by slab, 87A rebate with marginal relief,
+    surcharge with marginal relief, 4% cess, rounded to ₹10 as the Act does). Under 60, 60–79 and 80+ slabs.
+  - Rules live in a **per-year data file** (`src/domain/tax-rules.ts`): 2025-26, and tax year 2026-27 under the
+    Income-tax Act, 2025 (same slabs and limits; sections renumbered, e.g. 80C → 123; the Income-tax Rules, 2026 add
+    Bengaluru, Hyderabad, Pune and Ahmedabad to the 50% HRA cities). A later year without rules uses the latest ones and
+    says so.
+  - **Found in your records** for the year, paid so far plus still due by 31 March (recurring SIPs and rent, premiums,
+    EMIs):
+    - 80C: contributions to EPF, PPF and investments marked **tax saver** (ELSS, 5-year FD, NSC, SSY: a new switch on
+      the investment), term/life premiums, home-loan principal; NPS (80CCD(1B), anything above ₹50k joins 80C);
+    - 80D: health premiums (employer group cover left out); 24(b) and 80E: home and education loan interest;
+    - rent paid (Rent category and recurring rent) for HRA.
+    Your own accounts and policies count for you; joint and family items for the person chosen to claim them; joint
+    home and education loans are split equally. Any figure can be replaced by a typed amount (e.g. EPF from the payslip).
+  - **Your details** (synced, one per person per year; next year starts from last year's): gross salary (with your
+    take-home × 12 as a hint), basic, HRA, metro, professional tax, employer NPS (80CCD(2), both regimes), interest and
+    other income (80TTA/80TTB), rent received (30% for repairs), other 80C (tuition fees...), parents' health cover,
+    check-ups, donations, tax already paid (TDS, advance tax) and the regime your employer uses.
+  - **Save tax by 31 March**: each unused limit (80C, NPS, 80D) with what investing it saves under the old regime,
+    and whether that makes the old regime the cheaper one; otherwise "no need to invest just for tax", with the
+    deductions the old regime would need to break even.
+  - Tax still to pay or the refund, against TDS and advance tax; a warning when the employer's regime costs more
+    ("you can still pick the other one when you file"). Last year can be opened too, for filing by July.
+  - Home (December to March): the unused limit worth the most, a regime switch, or "old or new?" until set up; a
+    reminder on 1 March when investing would still save tax.
 - Optional, **off by default**: refresh mutual fund NAVs from AMFI's public file (the only network call the app would ever make).
 
 ## Phase 4 — iPhone & intelligence

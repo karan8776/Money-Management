@@ -53,6 +53,7 @@ export default function More() {
         {item('Goals', 'Emergency fund, house, education, retirement', 'flag-checkered', '/goals')}
         {item('Net worth & investments', 'Mutual funds, FDs, PPF, gold, property; returns', 'chart-areaspline', '/networth')}
         {item('Insurance', 'Term & health cover: is it enough? Premium reminders', 'shield-account-outline', '/insurance')}
+        {item('Tax helper', 'Old vs new regime, 80C, 80D & NPS: what to invest by 31 March', 'file-percent-outline', '/tax')}
         {item('Debt planner', 'Loans & cards: payoff date, prepayments, avalanche vs snowball', 'bank-minus', '/debts')}
         {item('Calculators', 'SIP, FD, RD, PPF, EMI, FIRE, retirement, inflation', 'calculator-variant-outline', '/calculators')}
       </Card>

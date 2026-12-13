@@ -19,11 +19,11 @@ src/
   app/        screens (Expo Router). (tabs)/ = Home, Activity, Budgets, More
   domain/     pure logic: money, dates, periods, budgets, recurring, insights, goals, XIRR, asset allocation,
               loans (EMI, amortization, prepayment, avalanche/snowball), calculators, health score, insurance premiums,
-              spending patterns (weekends, merchants, lifestyle creep, subscriptions), the month in review and the
-              cash-flow forecast
+              spending patterns (weekends, merchants, lifestyle creep, subscriptions), the month in review, the
+              cash-flow forecast, and income tax (old vs new regime) with per-year rules in tax-rules.ts
   db/         schema, Store (the single write path), client (opens the encrypted DB)
   repos/      queries & use-cases: setup, transactions, reports, budgets, recurring, dashboard, goals, net worth, debts,
-              insurance, health score, insights feed, cash-flow forecast
+              insurance, health score, insights feed, cash-flow forecast, tax helper
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing
@@ -56,6 +56,10 @@ the balance falls by the principal only. Interest is a month's interest on what 
 Insurance policies live in `policies` (kind, cover, premium and frequency, a due date, end date, employer flag); the next
 premium is found by stepping from the stored due date. The family setting `insuranceChecked` records that the family has
 entered all its cover (or has none), so the health score can count missing cover as zero instead of unknown.
+
+Tax details are family settings with the id `tax-<year>-<member>` (one per person per financial year, e.g.
+`tax-2026-<id>` for 2026-27); `taxFamilyPayer` is the member who claims joint and family items. Investment accounts
+have `tax_saver` (ELSS, tax-saver FD, NSC, SSY count towards 80C; PPF, EPF and NPS always count).
 
 Subscription decisions ("still using" / "cancelled") are family settings with the id `subReview-<service key>`, one
 row per service, so the two phones can decide on different services without overwriting each other.
@@ -111,7 +115,7 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 130 unit tests.
+- `npm test`: 194 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
@@ -130,6 +134,12 @@ carries exactly the same change sets.
   - Health score thresholds per area, reweighting when an area is unknown, employer-only health cover, card balances;
     its inputs from real data (investments counted as kept, redemptions, emergency-goal investments, this-month
     fallback); next premium date by frequency; cover totals; policies syncing and deleting on the partner.
+  - Income tax against known figures: new regime ₹15 lakh salary = ₹97,500, nil up to ₹12.75 lakh, 87A marginal
+    relief, surcharge with marginal relief above ₹50 lakh, old-regime slabs by age, HRA, every deduction cap, the
+    break-even deductions and what unused limits save; 2026-27 rules and the fallback for a later year.
+  - Tax inputs from real data: PPF/tax-saver/NPS contributions with SIPs due by 31 March, premiums by date and person
+    (family floaters to the payer, employer cover left out), a joint home loan's interest and principal split with
+    EMIs still due, rent, profiles per year carried from last year, the Home nudge (invest vs switch vs set up).
   - Goals and valuations syncing to a partner with private valuations kept home; full resend to an older app; changes
     for unknown tables kept.
 - `npm run typecheck`, `npm run lint`.

@@ -14,6 +14,7 @@ export interface AccountInput {
   assetClass?: AssetClass | null;
   startDate?: string | null;
   maturityDate?: string | null;
+  taxSaver?: boolean;
   rateBp?: number | null;
   goalId?: string | null;
   emi?: number | null;
