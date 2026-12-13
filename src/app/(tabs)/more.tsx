@@ -92,7 +92,7 @@ export default function More() {
         {item('Import bank statement', 'Excel or CSV from net banking', 'bank-transfer-in', '/import/statement')}
         {item(
           'AI assistant',
-          ai.enabled ? `On · ${ai.model}` : 'Off · AI help for unusual statement files (free models too)',
+          ai.enabled ? `On · ${ai.model}` : 'Off · AI help for bank SMS and statement files (free models too)',
           'robot-outline',
           '/settings/ai',
         )}

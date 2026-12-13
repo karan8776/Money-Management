@@ -1,5 +1,5 @@
 import { router, Stack, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Dialog, HelperText, List, Portal, RadioButton, SegmentedButtons, Snackbar, Switch, Text, useTheme } from 'react-native-paper';
 
@@ -16,8 +16,9 @@ import {
   turnOnCapture,
 } from '@/platform/sms';
 import { listAccounts, listCategories } from '@/repos/setup';
-import { withAccount, type CaptureItem } from '@/repos/sms-capture';
+import { applyAiPicks, withAccount, type CaptureItem } from '@/repos/sms-capture';
 import { captureSettings, inboxPreview, recentAutoAdded, resolveReview, SMS_DEVICE, type Backfill } from '@/repos/sms-inbox';
+import { AiFixCard } from '@/ui/ai-review';
 import { CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
 import { Card, CategoryAvatar, Icon, Money, muted } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
@@ -171,6 +172,12 @@ function Inbox() {
   const [resyncing, setResyncing] = useState(false);
 
   const items = useMemo(() => fresh.items.map((i) => edits[i.id] ?? i), [fresh, edits]);
+  // The latest list and edits, for the AI's suggestions arriving after a long request.
+  const latest = useRef({ items, edits });
+  useEffect(() => {
+    latest.current = { items, edits };
+  }, [items, edits]);
+  const [beforeAi, setBeforeAi] = useState<Record<string, CaptureItem> | null>(null);
   const selected = items.filter((i) => i.include);
   const needAccount = selected.filter((i) => !i.accountId).length;
   const current = editing ? items.find((i) => i.id === editing) : undefined;
@@ -270,6 +277,17 @@ function Inbox() {
               Tap one to change its account, category or payee; the account you pick is remembered, so next time it can be added by itself.
               Untick any you don’t want.
             </Text>
+            <AiFixCard
+              items={items}
+              onPicks={(asked, picks) => {
+                setBeforeAi(latest.current.edits);
+                setItems(applyAiPicks(store, latest.current.items, asked, picks));
+              }}
+              onUndo={() => {
+                if (beforeAi) setEdits(beforeAi);
+                setBeforeAi(null);
+              }}
+            />
             {items.map((item) => (
               <CaptureItemRow
                 key={item.id}

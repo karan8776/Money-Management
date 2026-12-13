@@ -1,12 +1,13 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, HelperText, Snackbar, Text, TextInput, useTheme } from 'react-native-paper';
 
 import { SKIP_LABELS } from '@/import/sms';
 import { listAccounts } from '@/repos/setup';
-import { previewText, saveCaptured, withAccount, type CaptureItem, type CapturePreview } from '@/repos/sms-capture';
+import { applyAiPicks, previewText, saveCaptured, withAccount, type CaptureItem, type CapturePreview } from '@/repos/sms-capture';
+import { AiFixCard } from '@/ui/ai-review';
 import { CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
 import { Card, muted } from '@/ui/components';
 import { useStore } from '@/ui/data';
@@ -25,8 +26,14 @@ export default function AddFromText() {
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [beforeAi, setBeforeAi] = useState<CaptureItem[] | null>(null);
 
   const { items, skipped } = preview;
+  // The latest list, for the AI's suggestions arriving after a long request.
+  const latest = useRef(items);
+  useEffect(() => {
+    latest.current = items;
+  }, [items]);
   const accounts = useMemo(() => new Map(listAccounts(store).map((a) => [a.id, a])), [store]);
   const selected = items.filter((i) => i.include);
   const needAccount = selected.filter((i) => !i.accountId).length;
@@ -108,6 +115,17 @@ export default function AddFromText() {
             <Text variant="bodySmall" style={muted(theme)}>
               Tap one to change its account, category or payee. The account you pick is remembered for that card or account number.
             </Text>
+            <AiFixCard
+              items={items}
+              onPicks={(asked, picks) => {
+                setBeforeAi(latest.current);
+                setItems(applyAiPicks(store, latest.current, asked, picks));
+              }}
+              onUndo={() => {
+                if (beforeAi) setItems(beforeAi);
+                setBeforeAi(null);
+              }}
+            />
             {items.map((item) => (
               <CaptureItemRow
                 key={item.id}

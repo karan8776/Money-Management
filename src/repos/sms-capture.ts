@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { accounts, type Account, type TxKind } from '@/db/schema';
 import type { Store } from '@/db/store';
 import { addDays, daysBetween, today, type ISODate } from '@/domain/dates';
+import type { AiPick } from '@/import/ai-sms';
 import { parseBankMessage, splitMessages, type BankMessage, type Instrument, type SkipReason } from '@/import/sms';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
@@ -47,6 +48,8 @@ export interface CaptureItem {
   status: CaptureStatus;
   duplicateOf?: AlreadyEntered;
   include: boolean;
+  /** Filled in by the AI assistant: its note, and whether it unticked the message as not a real transaction. */
+  ai?: { note: string | null; skipped: boolean };
 }
 
 export interface CapturePreview {
@@ -188,6 +191,64 @@ export function isSure(item: CaptureItem): boolean {
     item.message.confidence === 'high' &&
     (item.kind === 'transfer' ? !!item.counterAccountId : !!item.categoryId && item.categorySure)
   );
+}
+
+/** Worth asking the AI about: a ticked new message the app isn't sure of, not asked about before. */
+export function needsAi(item: CaptureItem): boolean {
+  return item.status === 'new' && item.include && !item.ai && !isSure(item);
+}
+
+/** A payee the app read badly enough to take the AI's instead: none, a UPI id, or mostly digits. */
+const rawPayee = (m: string) => !m.trim() || m.includes('@') || /\d{3,}/.test(m);
+
+/**
+ * The AI's suggestions applied to a review list (`picks[].index` points into `asked`, the items sent).
+ * What the person or the app is already sure of wins: a remembered account, a category from a rule or a
+ * clear history, the payee the app read well, and ATM / card-bill transfers. An account the AI picks stays
+ * "guessed" until the person confirms it, and nothing is added until they do.
+ */
+export function applyAiPicks(store: Store, items: CaptureItem[], asked: CaptureItem[], picks: AiPick[]): CaptureItem[] {
+  const usable = new Map(listAccounts(store).filter((a) => a.type !== 'investment' && a.type !== 'loan').map((a) => [a.id, a]));
+  const byId = new Map<string, AiPick>();
+  for (const p of picks) if (asked[p.index]) byId.set(asked[p.index].id, p);
+
+  const next = items.map((i) => {
+    const pick = byId.get(i.id);
+    if (!pick || i.status === 'added') return i;
+    const m = i.message;
+    const natural: TxKind = m.direction === 'debit' ? 'expense' : 'income';
+    const merchant = pick.payee && rawPayee(i.merchant) ? pick.payee : i.merchant;
+
+    const accountId = !i.accountSure && pick.accountId && usable.has(pick.accountId) ? pick.accountId : i.accountId;
+    const local = accountId ? classify(store, m, merchant, accountId) : null;
+    const fixedTransfer = (m.atm || m.cardBill || m.cardPaymentReceived) && local?.kind === 'transfer';
+
+    let kind: TxKind = local?.kind ?? i.kind;
+    let counterAccountId = local?.counterAccountId ?? i.counterAccountId;
+    if (!fixedTransfer && pick.kind === 'transfer' && pick.counterAccountId && pick.counterAccountId !== accountId && usable.has(pick.counterAccountId)) {
+      kind = 'transfer';
+      counterAccountId = pick.counterAccountId;
+    } else if (!fixedTransfer && pick.kind === natural) {
+      kind = natural;
+      counterAccountId = null;
+    }
+    if (kind === 'transfer' && !counterAccountId) kind = natural;
+
+    const keepCategory = i.categorySure && !!i.categoryId && i.kind === kind;
+    const categoryId = kind === 'transfer' ? null : keepCategory ? i.categoryId : (pick.categoryId ?? (i.kind === kind ? i.categoryId : (local?.categoryId ?? null)));
+
+    return {
+      ...i,
+      merchant,
+      accountId,
+      kind,
+      counterAccountId: kind === 'transfer' ? counterAccountId : null,
+      categoryId,
+      include: pick.skip ? false : i.include,
+      ai: { note: pick.note, skipped: pick.skip },
+    };
+  });
+  return checkDuplicates(store, next);
 }
 
 /** Messages from the same bank naming the same last digits: they are about the same account. */

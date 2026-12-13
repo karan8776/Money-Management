@@ -19,7 +19,9 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   most, raises that get spent (lifestyle creep), and subscriptions to keep or cancel.
 - **Bank SMS auto-capture (Android).** Bank, card and UPI SMS are read as they arrive (and, if you want, the last 30
   days or 6 months). Clear ones are added by themselves; unsure ones wait in a short review list, with a notification
-  when the app is closed. Only bank senders are read, and messages never leave the phone.
+  when the app is closed. Only bank senders are read, and messages never leave the phone unless you choose **Fix with AI**:
+  the AI assistant then suggests the payee, account, category and transfers for the unsure ones (masked numbers, hidden
+  balances, shown before sending), and you still check each one before it is added.
 - **Smarter categories.** Learns from your own choices: rules from your corrections, recent choices for a payee,
   payees with similar names, then well-known Indian merchants. Fills in missing categories in one go.
 - **Add from SMS.** Paste bank, card or UPI messages and they become transactions after a quick check: amount, payee,

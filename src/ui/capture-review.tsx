@@ -48,13 +48,21 @@ export function CaptureItemRow(props: { item: CaptureItem; accountName: string; 
         </View>
         {item.accountId ? (
           <Text variant="bodySmall" style={muted(theme)} numberOfLines={1}>
-            {`${props.accountName}${item.accountSure ? '' : ' (guessed)'}`}
+            {`${props.accountName}${item.accountSure ? '' : item.ai ? ' (AI)' : ' (guessed)'}`}
           </Text>
         ) : (
           <Text variant="bodySmall" style={{ color: theme.colors.error }} numberOfLines={1}>
             {`Pick the account${item.message.last4 ? ` for ··${item.message.last4}` : ''}`}
           </Text>
         )}
+        {item.ai?.skipped || item.ai?.note ? (
+          <View style={[styles.row, { gap: 4 }]}>
+            <Icon name="robot-outline" size={14} color={theme.colors.primary} />
+            <Text variant="bodySmall" style={[muted(theme), { flexShrink: 1 }]} numberOfLines={2}>
+              {[item.ai.skipped ? 'Not a completed payment, unticked' : null, item.ai.note].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+        ) : null}
         {item.status === 'duplicate' && item.duplicateOf ? (
           <Text variant="bodySmall" style={{ color: tone.transfer }} numberOfLines={1}>
             {`Already added: ${item.duplicateOf.merchant ?? 'transaction'} on ${formatDate(item.duplicateOf.date, false)}`}

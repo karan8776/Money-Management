@@ -93,14 +93,15 @@ export default function AiSettingsScreen() {
           <View style={styles.row}>
             <Icon name="robot-outline" color={theme.colors.primary} size={26} />
             <Text variant="titleMedium" style={{ fontWeight: '700', flex: 1 }}>
-              AI help for statement imports
+              AI help for imports and bank SMS
             </Text>
             <Switch value={settings.enabled} onValueChange={(v) => update({ ...settings, enabled: v })} />
           </View>
           <Text variant="bodySmall" style={muted(theme)}>
-            Statements are read on this phone first. When a file has an unusual layout, you can ask an AI model to work out its columns.
-            You see exactly what is sent before it goes: the first rows only, with account, card and reference numbers, UPI ids, emails
-            and name or address lines hidden. Nothing is sent unless you tap Send.
+            Statements and bank SMS are read on this phone first. When a file has an unusual layout, an AI model can work out its
+            columns; for bank messages the app isn’t sure of, it can suggest the payee, account, category and transfers. You see exactly
+            what is sent before it goes, with account, card and reference numbers, emails, balances and name or address lines hidden.
+            Nothing is sent unless you tap Send, and nothing is added until you check it.
           </Text>
         </Card>
 
