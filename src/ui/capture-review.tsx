@@ -6,9 +6,19 @@ import type { TxKind } from '@/db/schema';
 import { formatDate } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
 import { listAccounts, listCategories } from '@/repos/setup';
-import { withAccount, type CaptureItem } from '@/repos/sms-capture';
+import { withAccount, type CaptureEdit, type CaptureItem } from '@/repos/sms-capture';
 import { Icon, Money, muted, useTone } from '@/ui/components';
 import { useStore } from '@/ui/data';
+
+/** What else an edit in the review changed: other messages with the same digits or from the same payee. */
+export function alsoSetNote(r: { sameAccount: number; samePayee: number }, item: CaptureItem): string | null {
+  const n = (k: number) => `${k} other message${k === 1 ? '' : 's'}`;
+  const parts = [
+    r.sameAccount ? `account for ${n(r.sameAccount)}${item.message.last4 ? ` from ··${item.message.last4}` : ''}` : '',
+    r.samePayee ? `${n(r.samePayee)} from this payee` : '',
+  ].filter(Boolean);
+  return parts.length ? `Also set: ${parts.join(' · ')}` : null;
+}
 
 /** A bank message's transaction in a review list (Add from SMS, Bank SMS inbox). */
 export function CaptureItemRow(props: { item: CaptureItem; accountName: string; counterName: string; onToggle: () => void; onPress: () => void }) {
@@ -83,7 +93,7 @@ export function CaptureItemRow(props: { item: CaptureItem; accountName: string; 
 export function CaptureEditDialog(props: {
   item: CaptureItem;
   onDismiss: () => void;
-  onSave: (accountId: string, patch: Pick<CaptureItem, 'kind' | 'categoryId' | 'counterAccountId' | 'merchant'>) => void;
+  onSave: (accountId: string, patch: CaptureEdit) => void;
 }) {
   const { item } = props;
   const store = useStore();

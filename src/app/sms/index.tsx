@@ -16,10 +16,10 @@ import {
   turnOnCapture,
 } from '@/platform/sms';
 import { listAccounts, listCategories } from '@/repos/setup';
-import { applyAiPicks, withAccount, type CaptureItem } from '@/repos/sms-capture';
+import { applyAiPicks, applyEdit, type CaptureItem } from '@/repos/sms-capture';
 import { captureSettings, inboxPreview, recentAutoAdded, resolveReview, SMS_DEVICE, type Backfill } from '@/repos/sms-inbox';
 import { AiFixCard } from '@/ui/ai-review';
-import { CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
+import { alsoSetNote, CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
 import { Card, CategoryAvatar, Icon, Money, muted } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
 
@@ -274,8 +274,8 @@ function Inbox() {
               {`To review (${items.length})`}
             </Text>
             <Text variant="bodySmall" style={muted(theme)}>
-              Tap one to change its account, category or payee; the account you pick is remembered, so next time it can be added by itself.
-              Untick any you don’t want.
+              Tap one to change its account, category or payee. Your choices are remembered for that card and payee, so their next messages
+              can be added by themselves. Untick any you don’t want.
             </Text>
             <AiFixCard
               items={items}
@@ -400,16 +400,12 @@ function Inbox() {
           item={current}
           onDismiss={() => setEditing(null)}
           onSave={(accountId, patch) => {
-            // A new account, or a guessed one confirmed: other messages with the same card digits get it too.
-            const reassign = accountId !== current.accountId || !current.accountSure;
-            const base = reassign ? withAccount(store, items, current.id, accountId) : items;
-            const filled = base.filter((i, n) => i.id !== current.id && i.accountId !== items[n].accountId).length;
-            setItems(base.map((i) => (i.id === current.id ? { ...i, ...patch, include: true } : i)));
+            // Other messages with the same card digits, or from the same payee, get the same choices.
+            const r = applyEdit(store, items, current.id, accountId, patch);
+            setItems(r.items);
             setEditing(null);
-            if (filled) {
-              const digits = current.message.last4 ? ` from ··${current.message.last4}` : '';
-              setMessage(`Also set for ${filled} other message${filled === 1 ? '' : 's'}${digits}`);
-            }
+            const note = alsoSetNote(r, current);
+            if (note) setMessage(note);
           }}
         />
       ) : null}

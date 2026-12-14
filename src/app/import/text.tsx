@@ -6,9 +6,9 @@ import { Button, HelperText, Snackbar, Text, TextInput, useTheme } from 'react-n
 
 import { SKIP_LABELS } from '@/import/sms';
 import { listAccounts } from '@/repos/setup';
-import { applyAiPicks, previewText, saveCaptured, withAccount, type CaptureItem, type CapturePreview } from '@/repos/sms-capture';
+import { applyAiPicks, applyEdit, previewText, saveCaptured, type CaptureItem, type CapturePreview } from '@/repos/sms-capture';
 import { AiFixCard } from '@/ui/ai-review';
-import { CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
+import { alsoSetNote, CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
 import { Card, muted } from '@/ui/components';
 import { useStore } from '@/ui/data';
 
@@ -176,11 +176,12 @@ export default function AddFromText() {
           item={current}
           onDismiss={() => setEditing(null)}
           onSave={(accountId, patch) => {
-            // A new account, or a guessed one confirmed: other messages with the same card digits get it too.
-            const reassign = accountId !== current.accountId || !current.accountSure;
-            const base = reassign ? withAccount(store, items, current.id, accountId) : items;
-            setItems(base.map((i) => (i.id === current.id ? { ...i, ...patch, include: true } : i)));
+            // Other messages with the same card digits, or from the same payee, get the same choices.
+            const r = applyEdit(store, items, current.id, accountId, patch);
+            setItems(r.items);
             setEditing(null);
+            const note = alsoSetNote(r, current);
+            if (note) setMessage(note);
           }}
         />
       ) : null}
@@ -189,7 +190,7 @@ export default function AddFromText() {
         visible={!!message}
         onDismiss={() => setMessage(null)}
         duration={4000}
-        action={{ label: 'See them', onPress: () => router.replace('/transactions') }}
+        action={message?.startsWith('Added') ? { label: 'See them', onPress: () => router.replace('/transactions') } : undefined}
       >
         {message ?? ''}
       </Snackbar>

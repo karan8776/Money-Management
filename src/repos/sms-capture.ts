@@ -3,12 +3,13 @@ import { eq } from 'drizzle-orm';
 
 import { accounts, type Account, type TxKind } from '@/db/schema';
 import type { Store } from '@/db/store';
+import { merchantKey, normalizeText } from '@/domain/categorizer';
 import { addDays, daysBetween, today, type ISODate } from '@/domain/dates';
 import type { AiPick } from '@/import/ai-sms';
 import { parseBankMessage, splitMessages, type BankMessage, type Instrument, type SkipReason } from '@/import/sms';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
-import { DEVICE, listAccounts } from './setup';
+import { DEVICE, listAccounts, listCategories } from './setup';
 import { learnFromCorrections, suggestCategoryDetail, type Correction } from './categorize';
 import { existingTransactionIds, findAlreadyEntered, movementClassifier, type AlreadyEntered } from './statement-import';
 
@@ -16,11 +17,15 @@ import { existingTransactionIds, findAlreadyEntered, movementClassifier, type Al
  * "Add from text": bank / UPI / card messages pasted (or sent to the app by a link)
  * become transactions after a review. Each message's account is found from the last
  * digits it mentions; the account chosen for those digits is remembered (and synced,
- * unless the account is private). Ids come from the message's content, so adding the
- * same message twice, or on both phones, keeps one transaction.
+ * unless the account is private). So are the choices made for a payee: the name it was
+ * given, its category when its name can't carry one (a phone number or QR code), and the
+ * account it is a transfer to, so the next message from that payee needs no review.
+ * Ids come from the message's content, so adding the same message twice, or on both
+ * phones, keeps one transaction.
  */
 
 const ACCOUNT_PREFIX = 'smsAccount:';
+const PAYEE_PREFIX = 'smsPayee:';
 
 export type CaptureStatus = 'new' | 'added' | 'duplicate';
 
@@ -50,6 +55,8 @@ export interface CaptureItem {
   include: boolean;
   /** Filled in by the AI assistant: its note, and whether it unticked the message as not a real transaction. */
   ai?: { note: string | null; skipped: boolean };
+  /** Changed by the person in the review: other messages from the same payee don't overwrite it. */
+  confirmed?: boolean;
 }
 
 export interface CapturePreview {
@@ -58,7 +65,75 @@ export interface CapturePreview {
 }
 
 const hash = (s: string, len = 16) => toHex(sha256(utf8Encode(s))).slice(0, len);
-const digitsKey = (m: BankMessage) => `${ACCOUNT_PREFIX}${hash(`${m.bank.toLowerCase()}|${m.last4}`)}`;
+
+/**
+ * Where the account chosen for a message is remembered: its bank and last digits or, for a
+ * message that names no digits, its bank and what the money moved through.
+ */
+function accountKey(m: BankMessage): string | null {
+  if (m.last4) return `${ACCOUNT_PREFIX}${hash(`${m.bank.toLowerCase()}|${m.last4}`)}`;
+  if (!m.bank) return null;
+  return `${ACCOUNT_PREFIX}${hash(`${m.bank.toLowerCase()}|*${m.instrument ?? ''}`)}`;
+}
+
+/** What was chosen before for a payee in a bank message. */
+export interface PayeeMemory {
+  /** The name it was given, when not the one the message has. */
+  name: string | null;
+  /** Its category, kept only when the name has no words to learn a category from (a phone number, a QR code). */
+  categoryId: string | null;
+  /** Money to (or from) it is a transfer with this account. */
+  counterAccountId: string | null;
+}
+
+/** Payee "names" that say nothing about who was paid. */
+const GENERIC_PAYEES = new Set(['upi', 'neft', 'imps', 'rtgs', 'transfer', 'self', 'atm withdrawal', 'money out', 'money in']);
+
+/** Where choices for the payee of a message are remembered (money out and money in kept apart). */
+function payeeKey(m: BankMessage): string | null {
+  if (m.atm || m.cardBill || m.cardPaymentReceived) return null;
+  const id = normalizeText(m.merchant);
+  if (id.length < 3 || GENERIC_PAYEES.has(id)) return null;
+  return `${PAYEE_PREFIX}${hash(`${m.direction}|${id}`)}`;
+}
+
+function readPayee(store: Store, key: string): PayeeMemory | null {
+  const own = store.getDevice(key);
+  if (own) {
+    try {
+      return JSON.parse(own) as PayeeMemory;
+    } catch {
+      return null;
+    }
+  }
+  return store.getFamilySetting<PayeeMemory | null>(key, null);
+}
+
+/** What was chosen before for this message's payee, if anything. */
+export function recallPayee(store: Store, m: BankMessage): PayeeMemory | null {
+  const key = payeeKey(m);
+  return key ? readPayee(store, key) : null;
+}
+
+/** Keeps (or forgets) the choices for a payee: on this phone for a private account, synced otherwise. */
+function rememberPayee(store: Store, m: BankMessage, memory: PayeeMemory, isPrivate: boolean) {
+  const key = payeeKey(m);
+  if (!key) return;
+  const empty = !memory.name && !memory.categoryId && !memory.counterAccountId;
+  const before = readPayee(store, key);
+  if (empty && !before) return;
+  if (!empty && before && JSON.stringify(before) === JSON.stringify(memory)) return;
+  const shared = store.getFamilySetting<PayeeMemory | null>(key, null) !== null;
+  if (empty) {
+    if (store.getDevice(key) !== null) store.setDevice(key, null);
+    if (shared && !isPrivate) store.remove('family_settings', key);
+  } else if (isPrivate) {
+    store.setDevice(key, JSON.stringify(memory));
+  } else {
+    if (store.getDevice(key) !== null) store.setDevice(key, null);
+    store.setFamilySetting(key, memory);
+  }
+}
 
 /** Account types a message's instrument can be. */
 function typesFor(instrument: Instrument | null): Account['type'][] {
@@ -80,10 +155,12 @@ function typesFor(instrument: Instrument | null): Account['type'][] {
 /** The account a message is about: remembered for its digits, named with them, or the only one of its bank and type. */
 export function matchAccount(store: Store, m: BankMessage, accs: Account[] = listAccounts(store)): { accountId: string | null; sure: boolean } {
   const usable = accs.filter((a) => a.type !== 'investment' && a.type !== 'loan');
-  if (m.last4) {
-    const key = digitsKey(m);
+  const key = accountKey(m);
+  if (key) {
     const remembered = store.getDevice(key) ?? store.getFamilySetting<string | null>(key, null);
     if (remembered && usable.some((a) => a.id === remembered)) return { accountId: remembered, sure: true };
+  }
+  if (m.last4) {
     const byDigits = usable.filter((a) => a.name.includes(m.last4!));
     if (byDigits.length === 1) return { accountId: byDigits[0].id, sure: true };
   }
@@ -96,14 +173,28 @@ export function matchAccount(store: Store, m: BankMessage, accs: Account[] = lis
   return { accountId: null, sure: false };
 }
 
-/** Kind, category and other account for a message going into `accountId`. */
+/** The category remembered for a payee whose name can't carry one (see `PayeeMemory`), if it still exists. */
+function rememberedCategory(store: Store, memory: PayeeMemory | null, merchant: string, kind: TxKind): string | null {
+  if (!memory?.categoryId || merchantKey(merchant) || kind === 'transfer') return null;
+  return listCategories(store, kind).some((c) => c.id === memory.categoryId) ? memory.categoryId : null;
+}
+
+/** Kind, category and other account for a message going into `accountId`, with what was chosen before for its payee. */
 function classify(store: Store, m: BankMessage, merchant: string, accountId: string) {
-  return movementClassifier(store, accountId)(m.direction, merchant, m.detail, {
+  const movement = movementClassifier(store, accountId)(m.direction, merchant, m.detail, {
     atm: m.atm,
     cardBill: m.cardBill,
     cardPaymentReceived: m.cardPaymentReceived,
     matchText: m.text,
   });
+  if (movement.kind === 'transfer') return movement;
+  const memory = recallPayee(store, m);
+  const counter = memory?.counterAccountId;
+  if (counter && counter !== accountId && listAccounts(store).some((a) => a.id === counter && a.type !== 'investment' && a.type !== 'loan')) {
+    return { kind: 'transfer' as TxKind, categoryId: null, categorySure: false, counterAccountId: counter };
+  }
+  const remembered = movement.categorySure ? null : rememberedCategory(store, memory, merchant, movement.kind);
+  return remembered ? { ...movement, categoryId: remembered, categorySure: true } : movement;
 }
 
 /** Reads pasted text into a review list: skipped messages with reasons, and transactions with suggestions and duplicate checks. */
@@ -152,13 +243,19 @@ export function previewMessages(store: Store, inputs: MessageInput[], on: ISODat
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     const { accountId, sure } = matchAccount(store, m, accs);
-    const merchant = m.merchant;
+    const merchant = recallPayee(store, m)?.name || m.merchant;
     const movement = accountId
       ? classify(store, m, merchant, accountId)
       : (() => {
           const kind = m.direction === 'debit' ? 'expense' : 'income';
           const s = suggestCategoryDetail(store, merchant, kind, m.detail);
-          return { kind: kind as TxKind, categoryId: s?.categoryId ?? null, categorySure: !!s?.sure, counterAccountId: null };
+          const remembered = s?.sure ? null : rememberedCategory(store, recallPayee(store, m), merchant, kind);
+          return {
+            kind: kind as TxKind,
+            categoryId: remembered ?? s?.categoryId ?? null,
+            categorySure: !!remembered || !!s?.sure,
+            counterAccountId: null,
+          };
         })();
     items.push({
       id: `sms-${hash(`${base}|${n}`, 24)}`,
@@ -177,18 +274,25 @@ export function previewMessages(store: Store, inputs: MessageInput[], on: ISODat
   return { items: checkDuplicates(store, items), skipped };
 }
 
+/** The message was read well enough: everything was found, or (no digits in it) its payee or reference was, and its account was chosen before. */
+function readWell(item: CaptureItem): boolean {
+  const m = item.message;
+  return m.confidence === 'high' || (!m.last4 && item.accountSure && !!(m.merchant || m.reference));
+}
+
 /**
  * Sure enough to add without a review: every part of the message was read, its account
  * was chosen for these digits before (or is named with them), it has a category that is
- * certain (a rule, a clear history, a well-known merchant; not a guess from similar payees)
- * or the other account of a transfer, and it isn't a transaction already entered.
+ * certain (a rule, a clear history, a well-known merchant, the one chosen before for this
+ * payee; not a guess from similar payees) or the other account of a transfer, and it isn't
+ * a transaction already entered.
  */
 export function isSure(item: CaptureItem): boolean {
   return (
     item.status === 'new' &&
     !!item.accountId &&
     item.accountSure &&
-    item.message.confidence === 'high' &&
+    readWell(item) &&
     (item.kind === 'transfer' ? !!item.counterAccountId : !!item.categoryId && item.categorySure)
   );
 }
@@ -251,8 +355,11 @@ export function applyAiPicks(store: Store, items: CaptureItem[], asked: CaptureI
   return checkDuplicates(store, next);
 }
 
-/** Messages from the same bank naming the same last digits: they are about the same account. */
-const sameDigits = (a: BankMessage, b: BankMessage) => !!a.last4 && a.last4 === b.last4 && a.bank.toLowerCase() === b.bank.toLowerCase();
+/** Messages from the same bank naming the same last digits (or, naming none, the same kind of account): they are about the same account. */
+const sameDigits = (a: BankMessage, b: BankMessage) => {
+  const key = accountKey(a);
+  return !!key && key === accountKey(b);
+};
 
 /**
  * The same message pointed at another account: kind, category and duplicate check are worked out again.
@@ -281,6 +388,45 @@ export function withAccount(store: Store, items: CaptureItem[], id: string, acco
     };
   });
   return checkDuplicates(store, next);
+}
+
+/** The changes the person made to one message in the review (the edit dialog's Done). */
+export type CaptureEdit = Pick<CaptureItem, 'kind' | 'categoryId' | 'counterAccountId' | 'merchant'>;
+
+/**
+ * Applies the person's changes to one message in the review. A new account (or a guessed one confirmed)
+ * also goes to other messages with the same digits (see `withAccount`); the payee's name, category or
+ * transfer go to other messages from the same payee that weren't changed by hand. Returns how many
+ * other messages got the account (`sameAccount`) and the payee's choices (`samePayee`).
+ */
+export function applyEdit(
+  store: Store,
+  items: CaptureItem[],
+  id: string,
+  accountId: string,
+  edit: CaptureEdit,
+): { items: CaptureItem[]; sameAccount: number; samePayee: number } {
+  const current = items.find((i) => i.id === id);
+  if (!current) return { items, sameAccount: 0, samePayee: 0 };
+  const reassign = accountId !== current.accountId || !current.accountSure;
+  const base = reassign ? withAccount(store, items, id, accountId) : items;
+  const sameAccount = base.filter((i, n) => i.id !== id && i.accountId !== items[n].accountId).length;
+
+  const key = payeeKey(current.message);
+  let samePayee = 0;
+  const next = base.map((i) => {
+    if (i.id === id) return { ...i, ...edit, include: true, confirmed: true };
+    if (!key || i.status === 'added' || i.confirmed || payeeKey(i.message) !== key) return i;
+    const natural: TxKind = i.message.direction === 'debit' ? 'expense' : 'income';
+    const transfer = edit.kind === 'transfer' && !!edit.counterAccountId && edit.counterAccountId !== i.accountId;
+    const kind: TxKind = transfer ? 'transfer' : natural;
+    const categoryId = transfer ? null : edit.categoryId;
+    const counterAccountId = transfer ? edit.counterAccountId : null;
+    if (i.merchant === edit.merchant && i.kind === kind && i.categoryId === categoryId && i.counterAccountId === counterAccountId) return i;
+    samePayee += 1;
+    return { ...i, merchant: edit.merchant, kind, categoryId, counterAccountId };
+  });
+  return { items: next, sameAccount, samePayee };
 }
 
 /** Marks messages added before, transactions already entered, and the two sides of one card payment. */
@@ -352,12 +498,25 @@ export function saveCaptured(store: Store, items: CaptureItem[]): number {
         createdAt: now,
       });
       saved += 1;
+      const merchant = item.merchant.trim();
       if (kind !== 'transfer') {
         corrections.push({ merchant: item.merchant, kind, categoryId: item.categoryId, suggestedCategoryId: item.suggestedCategoryId, accountId: account.id });
       }
-      if (item.message.last4) {
+      // The payee's name, its category (when its name can't carry one) and a transfer to one of your accounts,
+      // so the next message from this payee is filled in the same way.
+      rememberPayee(
+        store,
+        item.message,
+        {
+          name: merchant && merchant !== item.message.merchant ? merchant : null,
+          categoryId: kind !== 'transfer' && item.categoryId && !merchantKey(merchant) ? item.categoryId : null,
+          counterAccountId: transfer ? item.counterAccountId : null,
+        },
+        account.isPrivate,
+      );
+      const key = accountKey(item.message);
+      if (key) {
         // A private account's digits stay on this phone; a shared one's are synced so the partner's phone knows too.
-        const key = digitsKey(item.message);
         if (account.isPrivate) store.setDevice(key, account.id);
         else {
           store.setDevice(key, null);

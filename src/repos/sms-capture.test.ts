@@ -4,7 +4,7 @@ import { makeStore } from '@/test/make-store';
 import { saveAccount } from './manage';
 import { accountBalances } from './reports';
 import { createFamily, listAccounts } from './setup';
-import { previewText, saveCaptured, withAccount } from './sms-capture';
+import { applyEdit, isSure, previewText, saveCaptured, withAccount } from './sms-capture';
 import { addTransaction, listTransactions } from './transactions';
 
 const TODAY = '2026-12-06';
@@ -140,6 +140,87 @@ describe('add from text', () => {
     saveCaptured(s, withAccount(s, p.items, p.items[0].id, priv));
     expect(previewText(s, msg.replace('300.00', '310.00'), TODAY).items[0].accountId).toBe(priv);
     expect(s.changesSince({}, { excludePrivate: true }).some((c) => c.t === 'family_settings' && c.r.startsWith('smsAccount:'))).toBe(false);
+  });
+
+  it('remembers the name and category given to a payee with no words in its name (a phone number)', () => {
+    const { s } = family();
+    const milk = (amt: string, ref: string) => `Sent Rs.${amt} from HDFC Bank A/C *1234 to 9876543210@ybl on 05-12-26. UPI Ref ${ref}`;
+    const hdfc1234 = listAccounts(s).find((a) => a.name === 'HDFC Savings')!.id;
+    const first = previewText(s, milk('40.00', '634512345671'), TODAY);
+    expect(first.items[0]).toMatchObject({ merchant: '9876543210@ybl', categoryId: null });
+
+    // Renamed and categorized in the review.
+    const edited = applyEdit(s, first.items, first.items[0].id, hdfc1234, {
+      kind: 'expense',
+      categoryId: 'cat-groceries',
+      counterAccountId: null,
+      merchant: 'Ramesh Milk',
+    }).items;
+    saveCaptured(s, edited);
+
+    const next = previewText(s, milk('45.00', '634512345681'), TODAY).items[0];
+    expect(next).toMatchObject({ merchant: 'Ramesh Milk', categoryId: 'cat-groceries', categorySure: true, accountId: hdfc1234, accountSure: true });
+    expect(isSure(next)).toBe(true);
+    // Shared account: the partner's phone learns it too.
+    expect(s.changesSince({}, { excludePrivate: true }).some((c) => c.t === 'family_settings' && c.r.startsWith('smsPayee:'))).toBe(true);
+  });
+
+  it('remembers a category for a payee kept under its raw UPI id', () => {
+    const { s, hdfc } = family();
+    const qr = (amt: string, ref: string) => `Rs.${amt} debited from HDFC Bank A/c XX1234 on 05-12-26 to VPA paytmqr2810050501abcd@paytm. UPI Ref ${ref}`;
+    const first = previewText(s, qr('60.00', '634512345672'), TODAY);
+    saveCaptured(s, applyEdit(s, first.items, first.items[0].id, hdfc, { ...first.items[0], categoryId: 'cat-dining' }).items);
+    const next = previewText(s, qr('70.00', '634512345682'), TODAY).items[0];
+    expect(next).toMatchObject({ categoryId: 'cat-dining', categorySure: true });
+    expect(isSure(next)).toBe(true);
+  });
+
+  it('remembers that money to a payee is a transfer to one of your accounts', () => {
+    const { s, hdfc } = family();
+    const toSelf = (amt: string, ref: string) => `Sent Rs.${amt} from HDFC Bank A/C *1234 to PRIYA SHARMA on 05-12-26. UPI Ref ${ref}`;
+    saveAccount(s, { name: 'Priya Wallet', type: 'wallet', openingBalance: 0, ownerId: null, isPrivate: false });
+    const wallet = listAccounts(s).find((a) => a.name === 'Priya Wallet')!.id;
+    const first = previewText(s, toSelf('500.00', '634512345673'), TODAY);
+    expect(first.items[0].kind).toBe('expense');
+    saveCaptured(s, applyEdit(s, first.items, first.items[0].id, hdfc, { kind: 'transfer', categoryId: null, counterAccountId: wallet, merchant: 'Priya Sharma' }).items);
+
+    const next = previewText(s, toSelf('700.00', '634512345683'), TODAY).items[0];
+    expect(next).toMatchObject({ kind: 'transfer', counterAccountId: wallet });
+    expect(isSure(next)).toBe(true);
+
+    // Changed back to a spend: forgotten.
+    saveCaptured(s, applyEdit(s, [next], next.id, hdfc, { kind: 'expense', categoryId: 'cat-gifts', counterAccountId: null, merchant: 'Priya Sharma' }).items);
+    expect(previewText(s, toSelf('900.00', '634512345693'), TODAY).items[0]).toMatchObject({ kind: 'expense', counterAccountId: null });
+  });
+
+  it('gives other messages from the same payee in the review the same choices', () => {
+    const { s, hdfc } = family();
+    const milk = (amt: string, ref: string) => `Sent Rs.${amt} from HDFC Bank A/C *1234 to 9876543210@ybl on 05-12-26. UPI Ref ${ref}`;
+    const p = previewText(s, [milk('40.00', '634512345601'), milk('45.00', '634512345602'), milk('50.00', '634512345603'), SWIGGY].join('\n\n'), TODAY);
+    // The third one was changed by hand first: it keeps its own choice.
+    const third = applyEdit(s, p.items, p.items[2].id, hdfc, { ...p.items[2], categoryId: 'cat-dining', merchant: 'Tea stall' }).items;
+    const r = applyEdit(s, third, third[0].id, hdfc, { kind: 'expense', categoryId: 'cat-groceries', counterAccountId: null, merchant: 'Ramesh Milk' });
+    expect(r.samePayee).toBe(1);
+    expect(r.items.map((i) => [i.merchant, i.categoryId])).toEqual([
+      ['Ramesh Milk', 'cat-groceries'],
+      ['Ramesh Milk', 'cat-groceries'],
+      ['Tea stall', 'cat-dining'],
+      ['Swiggy', 'cat-delivery'],
+    ]);
+  });
+
+  it('remembers the account for a bank whose messages name no digits', () => {
+    const { s } = family();
+    saveAccount(s, { name: 'Kotak Joint', type: 'bank', openingBalance: 0, ownerId: null, isPrivate: false });
+    saveAccount(s, { name: 'Kotak Salary', type: 'bank', openingBalance: 0, ownerId: null, isPrivate: false });
+    const salary = listAccounts(s).find((a) => a.name === 'Kotak Salary')!.id;
+    const msg = (amt: string, ref: string) => `Sent Rs.${amt} from Kotak Bank to Swiggy on 05-12-26. UPI Ref ${ref}`;
+    const first = previewText(s, msg('300.00', '634512345674'), TODAY).items[0];
+    expect(first).toMatchObject({ accountId: null, accountSure: false });
+    saveCaptured(s, withAccount(s, [first], first.id, salary));
+    const next = previewText(s, msg('310.00', '634512345684'), TODAY).items[0];
+    expect(next).toMatchObject({ accountId: salary, accountSure: true, categoryId: 'cat-delivery' });
+    expect(isSure(next)).toBe(true);
   });
 
   it('uses today for a message without a date or with a future date', () => {
