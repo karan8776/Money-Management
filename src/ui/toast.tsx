@@ -22,6 +22,7 @@ export function Toast({
   onDismiss,
   duration = 4000,
   aboveTabBar = true,
+  lines = 2,
 }: {
   visible: boolean;
   message: string;
@@ -30,6 +31,8 @@ export function Toast({
   onDismiss: () => void;
   duration?: number;
   aboveTabBar?: boolean;
+  /** Most lines of text before it is cut. */
+  lines?: number;
 }) {
   const p = useTokens();
   const insets = useSafeAreaInsets();
@@ -55,7 +58,7 @@ export function Toast({
     >
       <View style={[styles.toast, { backgroundColor: bg }]}>
         {icon ? <Icon name={icon} size={20} color={fg} /> : null}
-        <Text style={[type.body, { color: fg, flex: 1, fontSize: 14 }]} numberOfLines={2}>
+        <Text style={[type.body, { color: fg, flex: 1, fontSize: 14 }]} numberOfLines={lines}>
           {message}
         </Text>
         {action ? (
@@ -80,7 +83,7 @@ export function Toast({
  * A note for a pushed screen (no tab bar below it): `show(message)` raises it, `toast` is the
  * element to render last in the screen.
  */
-export function useToast(opts: { duration?: number; icon?: string } = {}) {
+export function useToast(opts: { duration?: number; icon?: string; lines?: number } = {}) {
   const [note, setNote] = useState<{ message: string; action?: { label: string; onPress: () => void } } | null>(null);
   const dismiss = useCallback(() => setNote(null), []);
   const show = useCallback((message: string, action?: { label: string; onPress: () => void }) => setNote({ message, action }), []);
@@ -90,6 +93,7 @@ export function useToast(opts: { duration?: number; icon?: string } = {}) {
       message={note?.message ?? ''}
       action={note?.action}
       icon={opts.icon}
+      lines={opts.lines}
       duration={opts.duration ?? 5000}
       onDismiss={dismiss}
       aboveTabBar={false}
