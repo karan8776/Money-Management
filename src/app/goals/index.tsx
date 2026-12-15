@@ -1,21 +1,20 @@
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, Text, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { today } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { GOAL_TEMPLATES } from '@/seed/defaults';
-import { Card, EmptyState, Icon, Money, muted, SectionTitle, useTone } from '@/ui/components';
-import { dark } from '@/ui/tokens';
-import { HeroCard } from '@/ui/kit';
+import { EmptyState, Money } from '@/ui/components';
 import { useHideAmounts, useQuery } from '@/ui/data';
 import { GoalRow } from '@/ui/goal-card';
+import { Button, Callout, Chip, HeroCard, Overline, Section } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { dark, layout, space, type } from '@/ui/tokens';
 
 export default function Goals() {
-  const theme = useTheme();
-  const t = useTone();
+  const p = useTokens();
   const hidden = useHideAmounts();
   const todayISO = today();
   const [showArchived, setShowArchived] = useState(false);
@@ -29,10 +28,10 @@ export default function Goals() {
   const pace = open.reduce((s, v) => s + v.monthlyPace, 0);
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: 'Goals' }} />
       {active.length === 0 ? (
-        <Card>
+        <Section>
           <EmptyState
             icon="flag-checkered"
             title="What are you saving for?"
@@ -45,15 +44,13 @@ export default function Goals() {
               </Chip>
             ))}
           </View>
-        </Card>
+        </Section>
       ) : (
         <>
           <HeroCard>
-            <Text variant="labelLarge" style={{ color: dark.ink }}>
-              To stay on track, put away each month
-            </Text>
-            <Money value={needed} variant="headlineMedium" style={{ fontWeight: '800', color: dark.ink }} />
-            <Text variant="bodyMedium" style={{ color: dark.ink }}>
+            <Overline color={dark.inkMuted}>To stay on track, put away each month</Overline>
+            <Money value={needed} hero style={{ color: dark.ink, fontSize: 40 }} />
+            <Text style={[type.bodySm, { color: dark.inkMuted }]}>
               {pace > 0
                 ? `Recently you added about ${hidden ? '••••' : formatINR(pace, { compact: true })} a month to these goals.`
                 : 'Link SIP or savings accounts to goals, or set money aside, to track your pace.'}
@@ -61,53 +58,47 @@ export default function Goals() {
           </HeroCard>
 
           {surplus.unassigned > 0 && open.length > 0 ? (
-            <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <View style={[styles.icon, { backgroundColor: `${t.income}1F` }]}>
-                <Icon name="piggy-bank-outline" color={t.income} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-                  {surplus.period.label} left {hidden ? '₹ ••••' : formatINR(surplus.unassigned, { compact: true })} over
-                </Text>
-                <Text variant="bodySmall" style={muted(theme)}>
-                  Put it towards your goals before it gets spent.
-                </Text>
-              </View>
-              <Button mode="contained-tonal" onPress={() => router.push('/goals/assign')}>
-                Assign
-              </Button>
-            </Card>
+            <Callout
+              tone="success"
+              icon="piggy-bank-outline"
+              title={`${surplus.period.label} left ${hidden ? '₹ ••••' : formatINR(surplus.unassigned, { compact: true })} over`}
+              body="Put it towards your goals before it gets spent."
+              actions={
+                <Button mode="tonal" icon="arrow-right" onPress={() => router.push('/goals/assign')}>
+                  Assign
+                </Button>
+              }
+            />
           ) : null}
 
-          <SectionTitle title="Your goals" />
-          <Card>
-            <View style={{ gap: 4 }}>
-              {active.map((v) => (
-                <GoalRow key={v.goal.id} view={v} />
-              ))}
-            </View>
-          </Card>
+          <Section title="Your goals">
+            {active.map((v) => (
+              <GoalRow key={v.goal.id} view={v} />
+            ))}
+          </Section>
         </>
       )}
 
-      <Button mode="contained" icon="plus" style={{ marginTop: 8 }} onPress={() => router.push('/goals/edit')}>
+      <Button mode="contained" icon="plus" style={styles.stretch} onPress={() => router.push('/goals/edit')}>
         New goal
       </Button>
 
       {archived.length ? (
         <>
-          <Button onPress={() => setShowArchived((v) => !v)}>{showArchived ? 'Hide archived' : `Archived (${archived.length})`}</Button>
+          <Button icon={showArchived ? 'chevron-up' : 'archive-outline'} onPress={() => setShowArchived((v) => !v)} style={styles.center}>
+            {showArchived ? 'Hide archived' : `Archived (${archived.length})`}
+          </Button>
           {showArchived ? (
-            <Card>
+            <Section title="Archived">
               {archived.map((v) => (
                 <GoalRow key={v.goal.id} view={v} />
               ))}
-            </Card>
+            </Section>
           ) : null}
         </>
       ) : null}
 
-      <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center', marginTop: 8 }]}>
+      <Text style={[type.bodySm, { color: p.inkMuted, textAlign: 'center' }]}>
         Projections assume steady returns and inflation; real markets move around. General guidance, not investment advice.
       </Text>
     </ScrollView>
@@ -115,7 +106,8 @@ export default function Goals() {
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 8, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  icon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
+  stretch: { alignSelf: 'stretch' },
+  center: { alignSelf: 'center', marginTop: -space.md },
 });
