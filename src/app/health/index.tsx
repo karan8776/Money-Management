@@ -6,6 +6,8 @@ import { today } from '@/domain/dates';
 import type { HealthArea, HealthAreaKey } from '@/domain/health';
 import { healthReport } from '@/repos/health';
 import { Card, EmptyState, Icon, muted, ProgressBar, SectionTitle } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useHideAmounts, useQuery } from '@/ui/data';
 import { maskAmounts } from '@/ui/format';
 import { BAND_LABEL, ScoreRing, useHealthColor } from '@/ui/score-ring';
@@ -52,31 +54,31 @@ export default function FinancialHealth() {
           />
         </Card>
       ) : (
-        <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 12 }}>
+        <HeroCard>
           <View style={[styles.row, { gap: 16 }]}>
             <ScoreRing
               score={r.score}
               color={color(r.band)}
-              track={`${theme.colors.onPrimaryContainer}22`}
-              textColor={theme.colors.onPrimaryContainer}
+              track={`${dark.ink}22`}
+              textColor={dark.ink}
               caption="out of 100"
             />
             <View style={{ flex: 1, gap: 4 }}>
-              <Text variant="headlineSmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }}>
+              <Text variant="headlineSmall" style={{ fontWeight: '800', color: dark.ink }}>
                 {BAND_LABEL[r.band!]}
               </Text>
-              <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+              <Text variant="bodyMedium" style={{ color: dark.ink }}>
                 {BAND_TEXT[r.band!]}
               </Text>
             </View>
           </View>
-          <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.85 }}>
+          <Text variant="bodySmall" style={{ color: dark.ink, opacity: 0.85 }}>
             {r.basis === 'current'
               ? 'Based on this month so far. It settles once a full month is recorded.'
               : `Based on the last ${r.input.months === 1 ? 'month' : `${r.input.months} months`} and today’s balances.`}
             {unknown.length ? ` ${unknown.map((a) => a.label).join(' and ')} not scored yet.` : ''}
           </Text>
-        </Card>
+        </HeroCard>
       )}
 
       {focus ? (

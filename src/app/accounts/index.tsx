@@ -6,6 +6,8 @@ import { accountBalances, netWorth } from '@/repos/reports';
 import { listMembers } from '@/repos/setup';
 import { ACCOUNT_TYPES, accountIcon } from '@/seed/defaults';
 import { Card, CategoryAvatar, Money, muted } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useQuery } from '@/ui/data';
 
 export default function Accounts() {
@@ -17,15 +19,15 @@ export default function Accounts() {
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
       <Stack.Screen options={{ title: 'Accounts' }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+      <HeroCard>
+        <Text variant="labelLarge" style={{ color: dark.ink }}>
           Net worth (what you have − what you owe)
         </Text>
-        <Money value={netWorth(balances)} variant="headlineMedium" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
-        <Text variant="labelLarge" style={{ color: theme.colors.primary, marginTop: 4 }} onPress={() => router.push('/networth')}>
+        <Money value={netWorth(balances)} variant="headlineMedium" style={{ fontWeight: '800', color: dark.ink }} />
+        <Text variant="labelLarge" style={{ color: dark.lime, marginTop: 4 }} onPress={() => router.push('/networth')}>
           See breakdown, trend & investments ›
         </Text>
-      </Card>
+      </HeroCard>
       {ACCOUNT_TYPES.map((type) => {
         const list = balances.filter((b) => b.account.type === type.type);
         if (!list.length) return null;

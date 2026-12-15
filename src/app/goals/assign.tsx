@@ -7,6 +7,8 @@ import { today } from '@/domain/dates';
 import { formatINR, paiseToInput, parseRupeesToPaise } from '@/domain/money';
 import { assignSurplus, goalViews, lastMonthSurplus, suggestSurplusSplit } from '@/repos/goals';
 import { Card, CategoryAvatar, EmptyState, Money, muted } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useHideAmounts, useStore } from '@/ui/data';
 import { goBack } from '@/ui/nav';
 
@@ -40,17 +42,17 @@ export default function AssignSurplus() {
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: `Assign ${surplus.period.label} savings` }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+      <HeroCard>
+        <Text variant="labelLarge" style={{ color: dark.ink }}>
           Left over in {surplus.period.label}
           {surplus.period.rangeLabel !== surplus.period.label ? ` (${surplus.period.rangeLabel})` : ''}
         </Text>
-        <Money value={surplus.unassigned} variant="headlineMedium" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
-        <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
+        <Money value={surplus.unassigned} variant="headlineMedium" style={{ fontWeight: '800', color: dark.ink }} />
+        <Text variant="bodySmall" style={{ color: dark.ink }}>
           Income minus spending{surplus.assigned ? `, less ${hidden ? '••••' : formatINR(surplus.assigned)} already assigned` : ''}. Split by
           what each goal needs a month; change any amount.
         </Text>
-      </Card>
+      </HeroCard>
       <Card>
         <View style={{ gap: 12 }}>
           {views.map((v) => (

@@ -6,6 +6,8 @@ import type { GrowthYear } from '@/domain/calculators';
 import { formatINR, parseRupeesToPaise } from '@/domain/money';
 
 import { Card, Icon, muted } from './components';
+import { dark } from './tokens';
+import { HeroCard } from './kit';
 import { useTokens } from './theme';
 import { ColumnChart } from './viz';
 
@@ -113,18 +115,17 @@ export function Choice<T extends string | number>({
 
 /** The headline result with supporting rows. */
 export function ResultCard({ label, value, sub, rows, children }: { label: string; value: string; sub?: string; rows?: [string, string][]; children?: ReactNode }) {
-  const theme = useTheme();
   return (
-    <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 10 }}>
+    <HeroCard>
       <View>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+        <Text variant="labelLarge" style={{ color: dark.ink }}>
           {label}
         </Text>
-        <Text variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer, fontVariant: ['tabular-nums'] }} adjustsFontSizeToFit numberOfLines={1}>
+        <Text variant="displaySmall" style={{ fontWeight: '800', color: dark.ink, fontVariant: ['tabular-nums'] }} adjustsFontSizeToFit numberOfLines={1}>
           {value}
         </Text>
         {sub ? (
-          <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+          <Text variant="bodyMedium" style={{ color: dark.ink }}>
             {sub}
           </Text>
         ) : null}
@@ -133,10 +134,10 @@ export function ResultCard({ label, value, sub, rows, children }: { label: strin
         <View style={styles.rows}>
           {rows.map(([k, v]) => (
             <View key={k} style={{ minWidth: '30%', flexGrow: 1 }}>
-              <Text variant="labelSmall" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
+              <Text variant="labelSmall" style={{ color: dark.ink, opacity: 0.8 }}>
                 {k}
               </Text>
-              <Text variant="titleMedium" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer, fontVariant: ['tabular-nums'] }}>
+              <Text variant="titleMedium" style={{ fontWeight: '700', color: dark.ink, fontVariant: ['tabular-nums'] }}>
                 {v}
               </Text>
             </View>
@@ -144,7 +145,7 @@ export function ResultCard({ label, value, sub, rows, children }: { label: strin
         </View>
       ) : null}
       {children}
-    </Card>
+    </HeroCard>
   );
 }
 

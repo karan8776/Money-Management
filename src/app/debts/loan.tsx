@@ -22,6 +22,7 @@ import { loanKindInfo } from '@/seed/defaults';
 import { Field, Legend, Note, parseAmount } from '@/ui/calc-kit';
 import { NetWorthLine, StackedBar, thin } from '@/ui/charts';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { StatTile } from '@/ui/kit';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { formatMonths, monthYear } from '@/ui/format';
 
@@ -369,22 +370,7 @@ export default function LoanDetail() {
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelSmall" style={muted(theme)} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text variant="titleMedium" style={{ fontWeight: '700' }} numberOfLines={1}>
-        {value}
-      </Text>
-      {sub ? (
-        <Text variant="labelSmall" style={muted(theme)}>
-          {sub}
-        </Text>
-      ) : null}
-    </View>
-  );
+  return <StatTile label={label} value={value} caption={sub} compact />;
 }
 
 const styles = StyleSheet.create({

@@ -8,6 +8,8 @@ import { formatINR } from '@/domain/money';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { GOAL_TEMPLATES } from '@/seed/defaults';
 import { Card, EmptyState, Icon, Money, muted, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useHideAmounts, useQuery } from '@/ui/data';
 import { GoalRow } from '@/ui/goal-card';
 
@@ -46,17 +48,17 @@ export default function Goals() {
         </Card>
       ) : (
         <>
-          <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-            <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+          <HeroCard>
+            <Text variant="labelLarge" style={{ color: dark.ink }}>
               To stay on track, put away each month
             </Text>
-            <Money value={needed} variant="headlineMedium" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
-            <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+            <Money value={needed} variant="headlineMedium" style={{ fontWeight: '800', color: dark.ink }} />
+            <Text variant="bodyMedium" style={{ color: dark.ink }}>
               {pace > 0
                 ? `Recently you added about ${hidden ? '••••' : formatINR(pace, { compact: true })} a month to these goals.`
                 : 'Link SIP or savings accounts to goals, or set money aside, to track your pace.'}
             </Text>
-          </Card>
+          </HeroCard>
 
           {surplus.unassigned > 0 && open.length > 0 ? (
             <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>

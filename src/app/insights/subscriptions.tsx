@@ -8,6 +8,8 @@ import { formatINR } from '@/domain/money';
 import { CADENCE_LABEL, summarizeSubscriptions, type Subscription } from '@/domain/patterns';
 import { clearSubscriptionReview, reviewSubscription, subscriptions } from '@/repos/insights';
 import { Card, EmptyState, Icon, muted, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 
 export default function Subscriptions() {
@@ -45,18 +47,18 @@ export default function Subscriptions() {
           />
         </Card>
       ) : (
-        <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 4 }}>
-          <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
+        <HeroCard>
+          <Text variant="labelLarge" style={{ color: dark.ink, opacity: 0.8 }}>
             {sum.active.length} active
           </Text>
-          <Text variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }}>
+          <Text variant="displaySmall" style={{ fontWeight: '800', color: dark.ink }}>
             {money(sum.monthly)}
-            <Text variant="titleMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+            <Text variant="titleMedium" style={{ color: dark.ink }}>
               {' '}
               a month
             </Text>
           </Text>
-          <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+          <Text variant="bodyMedium" style={{ color: dark.ink }}>
             {money(sum.yearly)} a year.{' '}
             {sum.unreviewed.length
               ? 'Still using each one? Cancel what nobody used last month.'
@@ -64,7 +66,7 @@ export default function Subscriptions() {
                 ? 'All checked in the last 6 months.'
                 : ''}
           </Text>
-        </Card>
+        </HeroCard>
       )}
 
       {sum.active.length ? <SectionTitle title="Active" /> : null}

@@ -11,6 +11,8 @@ import { loanKindInfo } from '@/seed/defaults';
 import { Field, Note, parseAmount } from '@/ui/calc-kit';
 import { NetWorthLine, thin } from '@/ui/charts';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard, StatTile } from '@/ui/kit';
 import { useHideAmounts, useQuery } from '@/ui/data';
 import { formatMonths, monthYear } from '@/ui/format';
 
@@ -86,12 +88,12 @@ export default function DebtPlanner() {
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: 'Debt planner' }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 10 }}>
+      <HeroCard>
         <View>
-          <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+          <Text variant="labelLarge" style={{ color: dark.ink }}>
             You owe
           </Text>
-          <Money value={sum.owed} variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
+          <Money value={sum.owed} variant="displaySmall" style={{ fontWeight: '800', color: dark.ink }} />
         </View>
         <View style={[styles.row, { gap: 8 }]}>
           <HeroStat label="EMIs a month" value={inr(sum.monthlyEmi)} />
@@ -99,11 +101,11 @@ export default function DebtPlanner() {
           <HeroStat label="Debt-free" value={sum.debtFreeMonths !== null ? monthYear(addMonths(todayISO, sum.debtFreeMonths)) : '—'} />
         </View>
         {sum.debtFreeMonths === null && sum.plannable.length < debts.length ? (
-          <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
+          <Text variant="bodySmall" style={{ color: dark.ink }}>
             Add the interest rate and EMI to every loan to see when you’ll be debt-free.
           </Text>
         ) : null}
-      </Card>
+      </HeroCard>
 
       {dtiText && sum.monthlyEmi > 0 ? (
         <Card style={{ flexDirection: 'row', gap: 12, backgroundColor: `${t[dtiTone!]}14`, borderColor: 'transparent' }}>
@@ -234,17 +236,7 @@ function yearly(plan: PayoffResult, todayISO: string): { label: string; value: n
 }
 
 function HeroStat({ label, value }: { label: string; value: string }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelSmall" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text variant="titleMedium" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer }} numberOfLines={1}>
-        {value}
-      </Text>
-    </View>
-  );
+  return <StatTile label={label} value={value} compact />;
 }
 
 function DebtRow({ d, first }: { d: DebtView; first: boolean }) {

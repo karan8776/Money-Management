@@ -11,6 +11,8 @@ import { deleteValuation, investmentReturn, listValuations, recordValuation } fr
 import { accountBalances } from '@/repos/reports';
 import { ASSET_CLASSES, investKindInfo } from '@/seed/defaults';
 import { Card, EmptyState, Money, muted, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard, StatTile } from '@/ui/kit';
 import { useQuery, useStore } from '@/ui/data';
 import { bpToInput, formatReturn } from '@/ui/format';
 
@@ -52,34 +54,34 @@ export default function Investment() {
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: a.name }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+      <HeroCard>
+        <Text variant="labelLarge" style={{ color: dark.ink }}>
           {info.label}
           {cls ? ` · ${cls}` : ''}
           {a.isPrivate ? ' · private 🔒' : ''}
         </Text>
-        <Money value={b.value} variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
-        <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
+        <Money value={b.value} variant="displaySmall" style={{ fontWeight: '800', color: dark.ink }} />
+        <Text variant="bodySmall" style={{ color: dark.ink }}>
           {b.valuedOn
             ? `Valued on ${formatDate(b.valuedOn)}${b.value !== history[0]?.value ? ', plus money added since' : ''}`
             : 'Not valued yet: showing the amount invested'}
         </Text>
         <View style={[styles.row, { marginTop: 12, gap: 8 }]}>
-          <Stat label="Invested" value={<Money value={ret.invested} compact variant="titleMedium" style={{ color: theme.colors.onPrimaryContainer }} />} />
+          <Stat label="Invested" value={<Money value={ret.invested} compact variant="titleMedium" style={{ color: dark.ink }} />} />
           <Stat
             label="Gain"
-            value={<Money value={ret.gain} compact showPlus variant="titleMedium" style={{ color: theme.colors.onPrimaryContainer }} />}
+            value={<Money value={ret.gain} compact showPlus variant="titleMedium" style={{ color: dark.ink }} />}
           />
           <Stat
             label="Return"
             value={
-              <Text variant="titleMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+              <Text variant="titleMedium" style={{ color: dark.ink }}>
                 {ret.xirr !== null ? formatReturn(ret.xirr) : ret.gainPct !== null ? `${ret.gainPct}%` : '—'}
               </Text>
             }
           />
         </View>
-      </Card>
+      </HeroCard>
 
       <SectionTitle title="Update value" />
       <Card>
@@ -151,15 +153,7 @@ export default function Investment() {
 }
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
-        {label}
-      </Text>
-      {value}
-    </View>
-  );
+  return <StatTile label={label} value={value} compact />;
 }
 
 function InfoRow({ label, value, color, onPress }: { label: string; value: string; color?: string; onPress?: () => void }) {

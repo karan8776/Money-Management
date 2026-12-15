@@ -10,6 +10,8 @@ import { ONE_OFF_LIMIT } from '@/domain/patterns';
 import { cashFlow, forecastKeepSetting, RATE_DAYS, setForecastKeep, type CashFlow } from '@/repos/forecast';
 import { NetWorthLine } from '@/ui/charts';
 import { Card, EmptyState, Icon, Money, muted, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard, StatTile } from '@/ui/kit';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 
 export default function CashFlowForecast() {
@@ -48,16 +50,16 @@ export default function CashFlowForecast() {
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: 'Cash-flow forecast' }} />
 
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 4 }}>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.85 }}>
+      <HeroCard>
+        <Text variant="labelLarge" style={{ color: dark.ink, opacity: 0.85 }}>
           {f.safeToday !== null ? 'Safe to spend today' : `Expected on ${last}`}
         </Text>
         <Money
           value={f.safeToday ?? f.endBalance}
           variant="displaySmall"
-          style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }}
+          style={{ fontWeight: '800', color: dark.ink }}
         />
-        <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+        <Text variant="bodyMedium" style={{ color: dark.ink }}>
           {heroLine(cf, money, nextIn)}
         </Text>
         <View style={styles.stats}>
@@ -65,7 +67,7 @@ export default function CashFlowForecast() {
           {f.safeToday !== null ? <Stat label={`On ${last}`} value={f.endBalance} /> : null}
           <Stat label={`Lowest · ${formatDate(f.lowest.date, false)}`} value={f.lowest.balance} />
         </View>
-      </Card>
+      </HeroCard>
 
       <StatusCard cf={cf} money={money} />
 
@@ -296,15 +298,7 @@ function KeepCard({ cf }: { cf: CashFlow }) {
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }} numberOfLines={1}>
-        {label}
-      </Text>
-      <Money value={value} compact variant="titleMedium" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer }} />
-    </View>
-  );
+  return <StatTile label={label} amount={value} compact />;
 }
 
 function Line({

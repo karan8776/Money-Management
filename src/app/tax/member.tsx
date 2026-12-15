@@ -8,6 +8,8 @@ import type { Regime, RegimeTax, RoomKey, TaxComparison } from '@/domain/tax';
 import { taxReport, type AutoItem, type TaxReport } from '@/repos/tax';
 import { Note } from '@/ui/calc-kit';
 import { Card, EmptyState, Icon, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useQuery } from '@/ui/data';
 import { REGIME_LABEL, RegimeCompare, useInr, verdict } from '@/ui/tax';
 
@@ -66,9 +68,8 @@ export default function MemberTax() {
 }
 
 function Hero({ r, c }: { r: TaxReport; c: TaxComparison }) {
-  const theme = useTheme();
   const inr = useInr();
-  const fg = theme.colors.onPrimaryContainer;
+  const fg = dark.ink;
   let detail: string;
   if (c.better === 'old') {
     detail = 'Ask your employer to deduct tax under the old regime, or choose it when you file your return.';
@@ -78,7 +79,7 @@ function Hero({ r, c }: { r: TaxReport; c: TaxComparison }) {
     detail = `The old regime would need ${inr(c.breakEven)} more in deductions to match. Even your unused limits don’t get there, so there’s no need to invest just to save tax.`;
   } else detail = '';
   return (
-    <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 10 }}>
+    <HeroCard>
       <Text variant="labelLarge" style={{ color: fg, opacity: 0.85 }}>
         {`Tax year ${r.fy.label} · whole year`}
       </Text>
@@ -96,7 +97,7 @@ function Hero({ r, c }: { r: TaxReport; c: TaxComparison }) {
           Based on last year’s salary and details. Tap the pencil to update and save them for this year.
         </Text>
       ) : null}
-    </Card>
+    </HeroCard>
   );
 }
 

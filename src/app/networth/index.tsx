@@ -10,6 +10,8 @@ import { netWorthHistory, netWorthSummary, setTargetAllocation } from '@/repos/n
 import { investKindInfo } from '@/seed/defaults';
 import { NetWorthLine, StackedBar } from '@/ui/charts';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard, StatTile } from '@/ui/kit';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { formatReturn } from '@/ui/format';
 
@@ -31,13 +33,13 @@ export default function NetWorth() {
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
       <Stack.Screen options={{ title: 'Net worth' }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
+      <HeroCard>
+        <Text variant="labelLarge" style={{ color: dark.ink }}>
           Net worth
         </Text>
-        <Money value={sum.netWorth} variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
+        <Money value={sum.netWorth} variant="displaySmall" style={{ fontWeight: '800', color: dark.ink }} />
         {change !== null ? (
-          <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+          <Text variant="bodyMedium" style={{ color: dark.ink }}>
             {hidden ? '••••' : formatINR(change, { compact: true, showPlus: true })} since {formatDate(first.date)}
           </Text>
         ) : null}
@@ -45,7 +47,7 @@ export default function NetWorth() {
           <Stat label="You have" value={sum.assets} />
           <Stat label="You owe" value={sum.liabilities} />
         </View>
-      </Card>
+      </HeroCard>
 
       {history.length > 1 ? (
         <>
@@ -230,15 +232,7 @@ export default function NetWorth() {
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
-        {label}
-      </Text>
-      <Money value={value} compact variant="titleMedium" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer }} />
-    </View>
-  );
+  return <StatTile label={label} amount={value} compact />;
 }
 
 function MiniStat({ label, value }: { label: string; value: React.ReactNode }) {

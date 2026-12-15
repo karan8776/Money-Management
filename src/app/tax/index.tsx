@@ -9,6 +9,8 @@ import { familyTax, financialYear, setTaxPayer, taxPayer, type TaxReport } from 
 import { listMembers } from '@/repos/setup';
 import { Note } from '@/ui/calc-kit';
 import { Card, Icon, muted, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useQuery, useStore } from '@/ui/data';
 import { RegimeCompare, useInr, verdict } from '@/ui/tax';
 
@@ -28,21 +30,21 @@ export default function TaxHelper() {
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
       <Stack.Screen options={{ title: 'Tax helper' }} />
 
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 8 }}>
+      <HeroCard>
         <View style={[styles.row, { gap: 10 }]}>
-          <Icon name="file-percent-outline" color={theme.colors.onPrimaryContainer} size={26} />
+          <Icon name="file-percent-outline" color={dark.ink} size={26} />
           <View style={{ flex: 1 }}>
-            <Text variant="titleMedium" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }}>
+            <Text variant="titleMedium" style={{ fontWeight: '800', color: dark.ink }}>
               {`Tax year ${fy.label}`}
             </Text>
-            <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
+            <Text variant="bodySmall" style={{ color: dark.ink }}>
               {fy.current
                 ? `${fy.daysLeft} days left to invest and claim for this year (31 March).`
                 : `Ended 31 March ${year + 1}. Use it to check your return before filing (usually by 31 July).`}
             </Text>
           </View>
         </View>
-        <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
+        <Text variant="bodyMedium" style={{ color: dark.ink }}>
           Old or new regime? See which costs less for each of you, what you’ve already invested for 80C, 80D and NPS, and what more is
           worth investing before the year ends.
         </Text>
@@ -53,7 +55,7 @@ export default function TaxHelper() {
             </Chip>
           ))}
         </View>
-      </Card>
+      </HeroCard>
 
       {reports.map((r) => (
         <MemberCard key={r.member.id} r={r} />

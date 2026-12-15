@@ -10,7 +10,9 @@ import type { MonthReview } from '@/domain/review';
 import { buildDashboard } from '@/repos/dashboard';
 import { insightsFeed, PATTERN_DAYS } from '@/repos/insights';
 import { DEVICE } from '@/repos/setup';
-import { Card, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { Card, EmptyState, Icon, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard, StatTile } from '@/ui/kit';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { maskAmounts } from '@/ui/format';
 import { InsightCard, insightHref, useInsightColor } from '@/ui/insight-card';
@@ -147,15 +149,15 @@ function ReviewCard({ review, period, hidden }: { review: MonthReview; period: {
   const theme = useTheme();
   const t = useTone();
   const toneColor = useInsightColor();
-  const on = theme.colors.onPrimaryContainer;
+  const on = dark.ink;
   return (
-    <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 14 }}>
+    <HeroCard>
       <Text variant="titleMedium" style={{ fontWeight: '800', color: on }}>
         {review.label} in review
       </Text>
       <View style={[styles.row, { gap: 8 }]}>
-        <Stat label="Income" value={review.income} color={on} />
-        <Stat label="Spent" value={review.expense} color={on} />
+        <StatTile label="Income" amount={review.income} kind="income" compact />
+        <StatTile label="Spent" amount={review.expense} kind="expense" compact />
         <View style={{ flex: 1 }}>
           <Text variant="labelMedium" style={{ color: on, opacity: 0.8 }}>
             Kept
@@ -184,7 +186,7 @@ function ReviewCard({ review, period, hidden }: { review: MonthReview; period: {
             const target = a.target;
             const row = (
               <View style={[styles.row, styles.actionRow]}>
-                <View style={[styles.number, { backgroundColor: theme.colors.primary }]}>
+                <View style={[styles.number, { backgroundColor: dark.lime }]}>
                   <Text variant="labelLarge" style={{ color: theme.colors.onPrimary, fontWeight: '700' }}>
                     {i + 1}
                   </Text>
@@ -192,7 +194,7 @@ function ReviewCard({ review, period, hidden }: { review: MonthReview; period: {
                 <Text variant="bodyMedium" style={{ flex: 1 }}>
                   {maskAmounts(a.text, hidden)}
                 </Text>
-                {target ? <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} /> : null}
+                {target ? <Icon name="chevron-right" color={dark.inkMuted} /> : null}
               </View>
             );
             return target ? (
@@ -205,18 +207,7 @@ function ReviewCard({ review, period, hidden }: { review: MonthReview; period: {
           })}
         </View>
       ) : null}
-    </Card>
-  );
-}
-
-function Stat({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelMedium" style={{ color, opacity: 0.8 }}>
-        {label}
-      </Text>
-      <Money value={value} compact variant="titleMedium" style={{ fontWeight: '700', color }} />
-    </View>
+    </HeroCard>
   );
 }
 

@@ -8,6 +8,7 @@ import { formatINR, parseRupeesToPaise } from '@/domain/money';
 import { addContribution, archiveGoal, contributions, deleteContribution, goalViews } from '@/repos/goals';
 import { accountIcon } from '@/seed/defaults';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { StatTile } from '@/ui/kit';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { formatMonths, GOAL_STATUS, monthYear } from '@/ui/format';
 
@@ -180,15 +181,7 @@ export default function GoalDetail() {
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelSmall" style={muted(theme)} numberOfLines={1}>
-        {label}
-      </Text>
-      <Money value={value} compact variant="titleMedium" style={{ fontWeight: '700' }} />
-    </View>
-  );
+  return <StatTile label={label} amount={value} compact />;
 }
 
 const styles = StyleSheet.create({

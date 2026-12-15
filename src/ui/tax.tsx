@@ -5,6 +5,7 @@ import type { Regime, TaxComparison } from '@/domain/tax';
 import { formatINR } from '@/domain/money';
 
 import { Icon, useTone } from './components';
+import { dark } from './tokens';
 import { useHideAmounts } from './data';
 
 export const REGIME_LABEL: Record<Regime, string> = { old: 'Old regime', new: 'New regime' };
@@ -25,7 +26,7 @@ export function RegimeCompare({ c, onContainer }: { c: TaxComparison; onContaine
   const theme = useTheme();
   const t = useTone();
   const inr = useInr();
-  const fg = onContainer ? theme.colors.onPrimaryContainer : theme.colors.onSurface;
+  const fg = onContainer ? dark.ink : theme.colors.onSurface;
   return (
     <View style={styles.row}>
       {(['new', 'old'] as const).map((r) => {

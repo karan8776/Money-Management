@@ -12,6 +12,8 @@ import { listMembers } from '@/repos/setup';
 import { policyKindInfo, PREMIUM_FREQUENCIES } from '@/seed/defaults';
 import { Note } from '@/ui/calc-kit';
 import { Card, CategoryAvatar, EmptyState, Icon, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { dark } from '@/ui/tokens';
+import { HeroCard } from '@/ui/kit';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 
 export default function Insurance() {
@@ -70,20 +72,20 @@ export default function Insurance() {
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
       <Stack.Screen options={{ title: 'Insurance' }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 14 }}>
+      <HeroCard>
         <CoverBar
           label="Life cover (term + life)"
           have={inr(cover.lifeCover)}
           need={rec.lifeCover ? inr(rec.lifeCover) : null}
           pct={lifePct}
-          color={lifePct === null ? theme.colors.primary : tone(lifePct)}
+          color={lifePct === null ? dark.lime : tone(lifePct)}
         />
         <CoverBar label="Health cover" have={inr(cover.healthCover)} need={inr(rec.healthCover)} pct={healthPct} color={tone(healthPct)} />
-        <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
+        <Text variant="bodySmall" style={{ color: dark.ink }}>
           {`Premiums: ${inr(cover.yearlyPremiums)} a year.`}
           {rec.lifeCover ? ' Recommended life cover is 10× yearly income plus what you owe on loans.' : ' Record your income to see the life cover you need.'}
         </Text>
-      </Card>
+      </HeroCard>
 
       {employerOnly ? (
         <Note icon="briefcase-outline">
@@ -139,8 +141,7 @@ export default function Insurance() {
 }
 
 function CoverBar({ label, have, need, pct, color }: { label: string; have: string; need: string | null; pct: number | null; color: string }) {
-  const theme = useTheme();
-  const on = theme.colors.onPrimaryContainer;
+  const on = dark.ink;
   return (
     <View style={{ gap: 6 }}>
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
