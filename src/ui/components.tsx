@@ -1,12 +1,15 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import type { ComponentProps, ReactNode } from 'react';
+import { useEffect, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import { Surface, Text, useTheme, type MD3Theme } from 'react-native-paper';
+import { Text, useTheme, type MD3Theme } from 'react-native-paper';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { formatINR, type FormatOptions } from '@/domain/money';
 
 import { useHideAmounts } from './data';
-import { tone } from './theme';
+import { spring } from './motion';
+import { tone, useTokens } from './theme';
+import { alpha, categoryTint, layout, radius, space, type } from './tokens';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -15,16 +18,28 @@ export function Icon({ name, size = 22, color }: { name: string; size?: number; 
   return <MaterialCommunityIcons name={name as IconName} size={size} color={color ?? theme.colors.onSurface} />;
 }
 
+/** Text colors for amounts: income, expense, transfer and warning. */
 export function useTone() {
   return tone(useTheme().dark);
 }
 
-/** A formatted rupee amount that respects the "hide amounts" privacy setting. */
+/** The text of an amount, or the privacy mask. */
+export function moneyText(value: number, hidden: boolean, opts: FormatOptions & { sign?: '+' | '-' } = {}): string {
+  if (hidden) return '₹ ••••';
+  const { sign, ...fmt } = opts;
+  return sign ? `${sign}${formatINR(Math.abs(value), fmt)}` : formatINR(value, fmt);
+}
+
+/**
+ * A formatted rupee amount that respects the "hide amounts" privacy setting. Figures are tabular
+ * so columns of amounts line up; `hero` sets a big proportional figure with a smaller ₹.
+ */
 export function Money({
   value,
   kind,
   signed,
   variant = 'bodyLarge',
+  hero,
   style,
   ...opts
 }: {
@@ -34,53 +49,69 @@ export function Money({
   /** Prefix expenses with "-" and income with "+". */
   signed?: boolean;
   variant?: ComponentProps<typeof Text>['variant'];
+  /** The one big figure of a view. */
+  hero?: boolean;
   style?: StyleProp<TextStyle>;
 } & FormatOptions) {
   const hidden = useHideAmounts();
   const t = useTone();
   const k = kind === 'auto' ? (value < 0 ? 'expense' : 'income') : kind;
   const color = k ? t[k] : undefined;
-  let text: string;
-  if (hidden) text = '₹ ••••';
-  else if (signed && kind === 'expense') text = `-${formatINR(Math.abs(value), opts)}`;
-  else if (signed && kind === 'income') text = `+${formatINR(Math.abs(value), opts)}`;
-  else text = formatINR(value, opts);
+  const sign = signed && kind === 'expense' ? '-' : signed && kind === 'income' ? '+' : undefined;
+  const text = moneyText(value, hidden, { ...opts, sign });
+
+  if (hero) {
+    const at = text.indexOf('₹');
+    const flat = StyleSheet.flatten(style) ?? {};
+    const size = flat.fontSize ?? type.hero.fontSize;
+    return (
+      <Text style={[type.hero, { fontSize: size, lineHeight: Math.round(size * 1.12) }, color ? { color } : null, style]} numberOfLines={1} adjustsFontSizeToFit>
+        {text.slice(0, at)}
+        <Text style={{ fontSize: Math.round(size * 0.58), fontFamily: type.hero.fontFamily, fontWeight: '700' }}>₹</Text>
+        {text.slice(at + 1)}
+      </Text>
+    );
+  }
   return (
-    <Text variant={variant} style={[{ fontVariant: ['tabular-nums'] }, color ? { color } : null, style]} numberOfLines={1}>
+    <Text variant={variant} style={[styles.amount, color ? { color } : null, style]} numberOfLines={1}>
       {text}
     </Text>
   );
 }
 
+/** A category or goal icon on a soft tile of its color (lightened in dark mode so it stays legible). */
 export function CategoryAvatar({ icon, color, size = 40 }: { icon: string; color: string; size?: number }) {
+  const { mode } = useTokens();
+  const tint = categoryTint(color, mode);
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: `${color}22`, alignItems: 'center', justifyContent: 'center' }}>
-      <Icon name={icon} size={size * 0.55} color={color} />
+    <View style={{ width: size, height: size, borderRadius: Math.round(size * 0.32), backgroundColor: tint.bg, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={Math.round(size * 0.52)} color={tint.fg} />
     </View>
   );
 }
 
 export function Card({ children, style, padded = true }: { children: ReactNode; style?: StyleProp<ViewStyle>; padded?: boolean }) {
-  const theme = useTheme();
+  const p = useTokens();
   return (
-    <Surface
-      elevation={0}
+    <View
       style={[
         styles.card,
-        { backgroundColor: theme.colors.surface, borderColor: theme.colors.outlineVariant },
-        padded && { padding: 16 },
+        { backgroundColor: p.surface, borderColor: p.hairline },
+        p.mode === 'light' && styles.cardLift,
+        padded && { padding: layout.cardPadding },
         style,
       ]}
     >
       {children}
-    </Surface>
+    </View>
   );
 }
 
 export function SectionTitle({ title, action }: { title: string; action?: ReactNode }) {
+  const p = useTokens();
   return (
     <View style={styles.sectionTitle}>
-      <Text variant="titleMedium" style={{ fontWeight: '700' }}>
+      <Text style={[type.title, { color: p.ink, flexShrink: 1 }]} accessibilityRole="header">
         {title}
       </Text>
       {action}
@@ -88,31 +119,37 @@ export function SectionTitle({ title, action }: { title: string; action?: ReactN
   );
 }
 
-export function ProgressBar({ value, color, track }: { value: number; color: string; track?: string }) {
-  const theme = useTheme();
-  const pct = Math.max(0, Math.min(100, value));
+/** A meter that fills with a spring. `value` is a percentage. */
+export function ProgressBar({ value, color, track, height = 8 }: { value: number; color: string; track?: string; height?: number }) {
+  const p = useTokens();
+  const pct = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const w = useSharedValue(0);
+  useEffect(() => {
+    w.value = withSpring(pct, spring.gentle);
+  }, [pct, w]);
+  const fill = useAnimatedStyle(() => ({ width: `${w.value}%` }));
   return (
-    <View style={[styles.track, { backgroundColor: track ?? theme.colors.surfaceVariant }]}>
-      <View style={[styles.fill, { width: `${pct}%`, backgroundColor: color }]} />
+    <View
+      style={[styles.track, { height, borderRadius: height / 2, backgroundColor: track ?? p.track }]}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}
+    >
+      <Animated.View style={[{ height, borderRadius: height / 2, backgroundColor: color }, fill]} />
     </View>
   );
 }
 
 export function EmptyState({ icon, title, body, action }: { icon: string; title: string; body?: string; action?: ReactNode }) {
-  const theme = useTheme();
+  const p = useTokens();
   return (
     <View style={styles.empty}>
-      <View style={[styles.emptyIcon, { backgroundColor: theme.colors.primaryContainer }]}>
-        <Icon name={icon} size={32} color={theme.colors.primary} />
+      <View style={[styles.emptyHalo, { borderColor: p.hairline }]}>
+        <View style={[styles.emptyIcon, { backgroundColor: p.mode === 'dark' ? alpha(p.lime, 0.14) : p.lime }]}>
+          <Icon name={icon} size={30} color={p.mode === 'dark' ? p.lime : p.onLime} />
+        </View>
       </View>
-      <Text variant="titleMedium" style={{ textAlign: 'center', fontWeight: '600' }}>
-        {title}
-      </Text>
-      {body ? (
-        <Text variant="bodyMedium" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>
-          {body}
-        </Text>
-      ) : null}
+      <Text style={[type.title, { color: p.ink, textAlign: 'center' }]}>{title}</Text>
+      {body ? <Text style={[type.body, { textAlign: 'center', color: p.inkMuted, maxWidth: 320 }]}>{body}</Text> : null}
       {action}
     </View>
   );
@@ -123,12 +160,15 @@ export function muted(theme: MD3Theme) {
 }
 
 export const styles = StyleSheet.create({
-  card: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  sectionTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 8 },
-  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  cardLift: { boxShadow: '0 1px 2px rgba(11,12,11,0.05)' },
+  sectionTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, marginTop: space.md, marginBottom: space.xs },
+  amount: { fontVariant: ['tabular-nums'], fontWeight: '600' },
+  track: { overflow: 'hidden' },
   fill: { height: 8, borderRadius: 4 },
-  empty: { alignItems: 'center', gap: 10, padding: 32 },
-  emptyIcon: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  empty: { alignItems: 'center', gap: space.md, paddingVertical: space.x4, paddingHorizontal: space.xxl },
+  emptyHalo: { padding: 10, borderRadius: 32, borderWidth: 1, marginBottom: space.sm },
+  emptyIcon: { width: 64, height: 64, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  screen: { padding: 16, gap: 12, paddingBottom: 120 },
+  screen: { padding: layout.screenMargin, gap: space.lg, paddingBottom: 128 },
 });

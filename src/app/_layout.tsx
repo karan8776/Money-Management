@@ -4,7 +4,7 @@ import { router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState, Modal, StyleSheet, useColorScheme, View } from 'react-native';
+import { AppState, Modal, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ActivityIndicator, Button, PaperProvider, Snackbar, Text, useTheme } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -16,22 +16,26 @@ import { configureNotificationHandler } from '@/platform/reminders';
 import { startSmsWatcher } from '@/platform/sms';
 import { runStartupTasks } from '@/platform/startup';
 import { DEVICE, isOnboarded } from '@/repos/setup';
+import { AppearanceProvider, useAppearanceState } from '@/ui/appearance';
 import { Icon } from '@/ui/components';
 import { StoreProvider } from '@/ui/data';
+import { registerFonts } from '@/ui/fonts';
+import { haptic } from '@/ui/haptics';
 import { darkTheme, lightTheme, navTheme } from '@/ui/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 configureNotificationHandler();
+registerFonts();
 
 /** Lock again if the app was in the background longer than this. */
 const RELOCK_AFTER_MS = 60_000;
 
 export default function RootLayout() {
-  const scheme = useColorScheme();
-  const dark = scheme === 'dark';
-  const theme = dark ? darkTheme : lightTheme;
   const [store, setStore] = useState<Store | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const appearance = useAppearanceState(store);
+  const dark = appearance.dark;
+  const theme = dark ? darkTheme : lightTheme;
 
   useEffect(() => {
     openStore()
@@ -46,35 +50,58 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <PaperProvider theme={theme}>
-          <ThemeProvider value={navTheme(theme, dark)}>
-            <StatusBar style={dark ? 'light' : 'dark'} />
-            {error ? (
-              <Centered>
-                <Icon name="alert-circle-outline" size={40} color={theme.colors.error} />
-                <Text variant="titleMedium">Could not open your data</Text>
-                <Text variant="bodySmall" style={{ textAlign: 'center' }}>
-                  {error}
-                </Text>
-              </Centered>
-            ) : !store ? (
-              <Centered>
-                <ActivityIndicator />
-              </Centered>
-            ) : (
-              <StoreProvider store={store}>
-                <LockGate store={store}>
-                  <Stack screenOptions={{ headerShadowVisible: false, headerTitleStyle: { fontWeight: '700' } }}>
-                    <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                    <Stack.Screen name="onboarding" options={{ headerShown: false }} />
-                    <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Add transaction' }} />
-                  </Stack>
-                  <SmsCaptured store={store} />
-                </LockGate>
-              </StoreProvider>
-            )}
-          </ThemeProvider>
-        </PaperProvider>
+        <AppearanceProvider value={appearance}>
+          <PaperProvider theme={theme}>
+            <ThemeProvider value={navTheme(theme, dark)}>
+              <StatusBar style={dark ? 'light' : 'dark'} />
+              {error ? (
+                <Centered>
+                  <Icon name="alert-circle-outline" size={40} color={theme.colors.error} />
+                  <Text variant="titleMedium">Could not open your data</Text>
+                  <Text variant="bodySmall" style={{ textAlign: 'center' }}>
+                    {error}
+                  </Text>
+                </Centered>
+              ) : !store ? (
+                <Centered>
+                  <ActivityIndicator color={theme.colors.primary} />
+                </Centered>
+              ) : (
+                <StoreProvider store={store}>
+                  <LockGate store={store}>
+                    <Stack
+                      screenOptions={{
+                        headerShadowVisible: false,
+                        headerStyle: {
+                          backgroundColor: theme.colors.background,
+                        },
+                        headerTitleStyle: {
+                          fontFamily: theme.fonts.titleLarge.fontFamily,
+                          fontWeight: '700',
+                          fontSize: 20,
+                        },
+                        contentStyle: {
+                          backgroundColor: theme.colors.background,
+                        },
+                      }}
+                    >
+                      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                      <Stack.Screen name="onboarding" options={{ headerShown: false }} />
+                      <Stack.Screen
+                        name="add"
+                        options={{
+                          presentation: 'modal',
+                          title: 'Add transaction',
+                        }}
+                      />
+                    </Stack>
+                    <SmsCaptured store={store} />
+                  </LockGate>
+                </StoreProvider>
+              )}
+            </ThemeProvider>
+          </PaperProvider>
+        </AppearanceProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -91,9 +118,7 @@ function SmsCaptured({ store }: { store: Store }) {
     () =>
       startSmsWatcher(store, ({ kept, autoAdded }) => {
         const waiting = kept - autoAdded;
-        setNote(
-          [autoAdded ? `Added ${autoAdded} from bank SMS` : '', waiting ? `${waiting} bank SMS to review` : ''].filter(Boolean).join(' · '),
-        );
+        setNote([autoAdded ? `Added ${autoAdded} from bank SMS` : '', waiting ? `${waiting} bank SMS to review` : ''].filter(Boolean).join(' · '));
       }),
     [store],
   );
@@ -127,7 +152,11 @@ function LockGate({ store, children }: { store: Store; children: React.ReactNode
 
   const tryUnlock = () =>
     unlock().then((ok) => {
-      if (!ok) return;
+      if (!ok) {
+        haptic.error();
+        return;
+      }
+      haptic.success();
       setLocked(false);
       setUnlockedOnce(true);
     });
@@ -167,5 +196,11 @@ function LockCover({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    padding: 24,
+  },
 });
