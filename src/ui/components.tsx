@@ -125,9 +125,9 @@ export function ProgressBar({ value, color, track, height = 8 }: { value: number
   const pct = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
   const w = useSharedValue(0);
   useEffect(() => {
-    w.value = withSpring(pct, spring.gentle);
+    w.set(withSpring(pct, spring.gentle));
   }, [pct, w]);
-  const fill = useAnimatedStyle(() => ({ width: `${w.value}%` }));
+  const fill = useAnimatedStyle(() => ({ width: `${w.get()}%` }));
   return (
     <View
       style={[styles.track, { height, borderRadius: height / 2, backgroundColor: track ?? p.track }]}

@@ -63,9 +63,9 @@ export function ScoreRing({
   const pct = score === null ? 0 : Math.max(0, Math.min(100, score)) / 100;
   const progress = useSharedValue(0);
   useEffect(() => {
-    progress.value = withSpring(pct, spring.gentle);
+    progress.set(withSpring(pct, spring.gentle));
   }, [pct, progress]);
-  const arc = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - progress.value) }));
+  const arc = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - progress.get()) }));
   const big = size >= 100;
   return (
     <View style={{ width: size, height: size }} accessibilityRole="image" accessibilityLabel={score === null ? 'No score yet' : `Score ${score} out of 100`}>

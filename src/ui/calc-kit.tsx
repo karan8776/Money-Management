@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { BarChart } from 'react-native-gifted-charts';
 import { Chip, HelperText, Text, TextInput, TouchableRipple, useTheme } from 'react-native-paper';
 
 import type { GrowthYear } from '@/domain/calculators';
 import { formatINR, parseRupeesToPaise } from '@/domain/money';
 
-import { Card, Icon, muted, useTone } from './components';
+import { Card, Icon, muted } from './components';
+import { useTokens } from './theme';
+import { ColumnChart } from './viz';
 
 /** Building blocks for calculator screens: inputs that keep their text, a result card, a growth chart and a year table. */
 
@@ -160,66 +161,31 @@ export function Note({ children, icon = 'information-outline' }: { children: Rea
 }
 
 /** Stacked yearly bars: what was put in and what it grew by. */
-export function GrowthBars({ years, width, investedLabel = 'Invested', gainLabel = 'Returns' }: { years: GrowthYear[]; width: number; investedLabel?: string; gainLabel?: string }) {
-  const theme = useTheme();
-  const t = useTone();
-  const [selected, setSelected] = useState<number | null>(null);
+export function GrowthBars({ years, investedLabel = 'Invested', gainLabel = 'Returns' }: { years: GrowthYear[]; width?: number; investedLabel?: string; gainLabel?: string }) {
+  const p = useTokens();
   if (!years.length) return null;
   // At most ~12 bars: every k-th year, always the last.
   const step = Math.ceil(years.length / 12);
   const shown = years.filter((y, i) => (years.length - 1 - i) % step === 0);
-  const investedColor = theme.colors.primary;
-  const gainColor = t.income;
-  const barWidth = Math.max(10, Math.min(28, (width - 80) / shown.length - 8));
-  const data = shown.map((y, i) => ({
-    stacks: [
-      { value: Math.max(0, y.invested) / 100, color: selected === null || selected === i ? investedColor : `${investedColor}66` },
-      { value: Math.max(0, y.value - y.invested) / 100, color: selected === null || selected === i ? gainColor : `${gainColor}66` },
-    ],
-    label: String(y.year),
-    onPress: () => setSelected(selected === i ? null : i),
-  }));
-  const max = Math.max(...shown.map((y) => Math.max(y.value, y.invested))) / 100;
-  const sel = selected !== null ? shown[selected] : null;
   return (
-    <View style={{ gap: 6 }}>
-      <BarChart
-        stackData={data}
-        barWidth={barWidth}
-        spacing={8}
-        initialSpacing={8}
-        hideRules
-        noOfSections={3}
-        maxValue={max * 1.08}
-        yAxisThickness={0}
-        xAxisThickness={0}
-        yAxisLabelWidth={48}
-        yAxisTextStyle={{ color: theme.colors.onSurfaceVariant, fontSize: 10 }}
-        xAxisLabelTextStyle={{ color: theme.colors.onSurfaceVariant, fontSize: 10 }}
-        formatYLabel={(v) => formatINR(Number(v) * 100, { compact: true })}
-        height={150}
-        width={width - 64}
-        disableScroll
-        isAnimated
-      />
-      <View style={[styles.row, { gap: 16 }]}>
-        <Legend color={investedColor} label={investedLabel} />
-        <Legend color={gainColor} label={gainLabel} />
-      </View>
-      <Text variant="bodySmall" style={muted(theme)}>
-        {sel
-          ? `Year ${sel.year}: ${investedLabel.toLowerCase()} ${formatINR(sel.invested, { compact: true })}, worth ${formatINR(sel.value, { compact: true })}`
-          : 'Tap a bar for that year. Years along the bottom.'}
-      </Text>
-    </View>
+    <ColumnChart
+      stacked
+      data={shown.map((y) => ({ label: String(y.year), values: [Math.max(0, y.invested), Math.max(0, y.value - y.invested)] }))}
+      series={[
+        { name: investedLabel, color: p.chartTransfer },
+        { name: gainLabel, color: p.chartIncome },
+      ]}
+      hint="Tap or drag across the bars to see a year."
+    />
   );
 }
 
+/** A color key next to a chart. */
 export function Legend({ color, label }: { color: string; label: string }) {
   const theme = useTheme();
   return (
     <View style={[styles.row, { gap: 6 }]}>
-      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} />
+      <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: color }} />
       <Text variant="labelSmall" style={muted(theme)}>
         {label}
       </Text>
