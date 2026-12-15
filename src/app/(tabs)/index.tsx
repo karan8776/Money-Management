@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Banner, FAB, IconButton, Text, TouchableRipple, useTheme } from 'react-native-paper';
+import { Banner, IconButton, Text, TouchableRipple, useTheme } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { formatDate, today } from '@/domain/dates';
@@ -24,9 +24,11 @@ import { GoalRow } from '@/ui/goal-card';
 import { maskAmounts } from '@/ui/format';
 import { InsightCard } from '@/ui/insight-card';
 import { BAND_LABEL, ScoreRing, useHealthColor } from '@/ui/score-ring';
+import { useTabBarInset } from '@/ui/tab-bar';
 
 export default function Home() {
   const theme = useTheme();
+  const bottomInset = useTabBarInset();
   const store = useStore();
   const t = useTone();
   const { width } = useWindowDimensions();
@@ -66,7 +68,7 @@ export default function Home() {
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <ScrollView contentContainerStyle={[styles.screen, { maxWidth: 720, alignSelf: 'center', width: '100%' }]}>
+      <ScrollView contentContainerStyle={[styles.screen, { maxWidth: 720, alignSelf: 'center', width: '100%', paddingBottom: bottomInset }]}>
         {/* Header */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
@@ -408,7 +410,6 @@ export default function Home() {
           Insights are general guidance, not professional financial advice.
         </Text>
       </ScrollView>
-      <FAB icon="plus" label="Add" style={styles.fab} onPress={() => router.push('/add')} />
     </SafeAreaView>
   );
 }
@@ -511,5 +512,4 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
   insightIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  fab: { position: 'absolute', right: 16, bottom: 16 },
 });

@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, View } from 'react-native';
-import { Chip, FAB, IconButton, Searchbar, Text, useTheme } from 'react-native-paper';
+import { Chip, IconButton, Searchbar, Text, useTheme } from 'react-native-paper';
 
 import type { Transaction, TxKind } from '@/db/schema';
 import { formatDayHeading, today } from '@/domain/dates';
@@ -10,8 +10,10 @@ import { listAccounts, listCategories, listMembers, monthStartDay } from '@/repo
 import { listTransactions } from '@/repos/transactions';
 import { CategoryAvatar, EmptyState, Money, muted, useTone } from '@/ui/components';
 import { useQuery } from '@/ui/data';
+import { useTabBarInset } from '@/ui/tab-bar';
 
 export default function Activity() {
+  const bottomInset = useTabBarInset();
   const theme = useTheme();
   const t = useTone();
   const params = useLocalSearchParams<{ categoryId?: string; accountId?: string; from?: string; to?: string }>();
@@ -86,7 +88,7 @@ export default function Activity() {
         sections={sections}
         keyExtractor={(x) => x.id}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={{ paddingBottom: 120, maxWidth: 720, width: '100%', alignSelf: 'center' }}
+        contentContainerStyle={{ paddingBottom: bottomInset, maxWidth: 720, width: '100%', alignSelf: 'center' }}
         ListHeaderComponent={
           <View style={{ padding: 16, gap: 10 }}>
             <Searchbar placeholder="Search shop, app or note" value={search} onChangeText={setSearch} style={{ borderRadius: 16 }} />
@@ -191,7 +193,6 @@ export default function Activity() {
           );
         }}
       />
-      <FAB icon="plus" style={styles.fab} onPress={() => router.push('/add')} accessibilityLabel="Add transaction" />
     </View>
   );
 }
@@ -202,5 +203,4 @@ const styles = StyleSheet.create({
   totals: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  fab: { position: 'absolute', right: 16, bottom: 16 },
 });

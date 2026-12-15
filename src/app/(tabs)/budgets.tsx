@@ -11,6 +11,7 @@ import { categoryHistory, categoryTotals, periodTotals } from '@/repos/reports';
 import { listCategories, monthStartDay } from '@/repos/setup';
 import { Card, CategoryAvatar, EmptyState, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
+import { useTabBarInset } from '@/ui/tab-bar';
 
 const PACE_LABEL: Record<BudgetPace, string> = {
   no_budget: '',
@@ -22,6 +23,7 @@ const PACE_LABEL: Record<BudgetPace, string> = {
 
 export default function Budgets() {
   const theme = useTheme();
+  const bottomInset = useTabBarInset();
   const store = useStore();
   const t = useTone();
   const hidden = useHideAmounts();
@@ -62,7 +64,7 @@ export default function Budgets() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <ScrollView contentContainerStyle={styles.screen}>
+      <ScrollView contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]}>
         <Text variant="bodyMedium" style={muted(theme)}>
           {period.rangeLabel}: {Math.round((daysElapsed(period, today()) / periodLengthDays(period)) * 100)}% of the month gone
         </Text>

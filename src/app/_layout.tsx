@@ -6,7 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { AppState, Modal, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { ActivityIndicator, Button, PaperProvider, Snackbar, Text, useTheme } from 'react-native-paper';
+import { PaperProvider, Text, useTheme } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { openStore } from '@/db/client';
@@ -17,11 +17,14 @@ import { startSmsWatcher } from '@/platform/sms';
 import { runStartupTasks } from '@/platform/startup';
 import { DEVICE, isOnboarded } from '@/repos/setup';
 import { AppearanceProvider, useAppearanceState } from '@/ui/appearance';
+import { BrandMark, PulsingMark } from '@/ui/brand';
 import { Icon } from '@/ui/components';
 import { StoreProvider } from '@/ui/data';
 import { registerFonts } from '@/ui/fonts';
 import { haptic } from '@/ui/haptics';
+import { Button } from '@/ui/kit';
 import { darkTheme, lightTheme, navTheme } from '@/ui/theme';
+import { Toast } from '@/ui/toast';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 configureNotificationHandler();
@@ -57,14 +60,14 @@ export default function RootLayout() {
               {error ? (
                 <Centered>
                   <Icon name="alert-circle-outline" size={40} color={theme.colors.error} />
-                  <Text variant="titleMedium">Could not open your data</Text>
-                  <Text variant="bodySmall" style={{ textAlign: 'center' }}>
+                  <Text variant="headlineSmall">Could not open your data</Text>
+                  <Text variant="bodyMedium" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>
                     {error}
                   </Text>
                 </Centered>
               ) : !store ? (
                 <Centered>
-                  <ActivityIndicator color={theme.colors.primary} />
+                  <PulsingMark size={88} />
                 </Centered>
               ) : (
                 <StoreProvider store={store}>
@@ -123,9 +126,13 @@ function SmsCaptured({ store }: { store: Store }) {
     [store],
   );
   return (
-    <Snackbar visible={!!note} onDismiss={() => setNote(null)} duration={4000} action={{ label: 'Open', onPress: () => router.push('/sms') }}>
-      {note ?? ''}
-    </Snackbar>
+    <Toast
+      visible={!!note}
+      message={note ?? ''}
+      icon="message-text-outline"
+      onDismiss={() => setNote(null)}
+      action={{ label: 'Open', onPress: () => router.push('/sms') }}
+    />
   );
 }
 
@@ -165,15 +172,7 @@ function LockGate({ store, children }: { store: Store; children: React.ReactNode
     if (locked) tryUnlock();
   }, [locked]);
 
-  const lockScreen = (
-    <Centered>
-      <Icon name="shield-lock-outline" size={48} />
-      <Text variant="titleLarge">Family Money is locked</Text>
-      <Button mode="contained" onPress={tryUnlock}>
-        Unlock
-      </Button>
-    </Centered>
-  );
+  const lockScreen = <LockScreen onUnlock={tryUnlock} />;
   if (!unlockedOnce) return lockScreen;
   return (
     <>
@@ -182,6 +181,26 @@ function LockGate({ store, children }: { store: Store; children: React.ReactNode
       </View>
       {locked ? <LockCover>{lockScreen}</LockCover> : null}
     </>
+  );
+}
+
+function LockScreen({ onUnlock }: { onUnlock: () => void }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.centered, { backgroundColor: theme.colors.background, gap: 20 }]}>
+      <BrandMark size={96} />
+      <View style={{ alignItems: 'center', gap: 6 }}>
+        <Text variant="headlineMedium" style={{ textAlign: 'center' }}>
+          Family Money is locked
+        </Text>
+        <Text variant="bodyMedium" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>
+          Use your fingerprint, face or screen lock to open it.
+        </Text>
+      </View>
+      <Button mode="lime" icon="fingerprint" onPress={onUnlock} style={{ alignSelf: 'center', marginTop: 8 }}>
+        Unlock
+      </Button>
+    </View>
   );
 }
 

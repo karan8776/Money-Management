@@ -5,12 +5,14 @@ import { List, Text, useTheme } from 'react-native-paper';
 
 import { Card, Icon, muted } from '@/ui/components';
 import { useQuery } from '@/ui/data';
+import { useTabBarInset } from '@/ui/tab-bar';
 import { listPeers } from '@/sync/family-sync';
 import { daysSinceBackup } from '@/platform/startup';
 import { captureSettings, pendingCount } from '@/repos/sms-inbox';
 import { aiSettings } from '@/ai/settings';
 
 export default function More() {
+  const bottomInset = useTabBarInset();
   const theme = useTheme();
   const peers = useQuery(listPeers);
   const backupDays = useQuery(daysSinceBackup);
@@ -33,7 +35,7 @@ export default function More() {
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
+    <ScrollView contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]} style={{ backgroundColor: theme.colors.background }}>
       <Text variant="labelLarge" style={styles.group}>
         Family
       </Text>

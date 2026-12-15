@@ -58,8 +58,9 @@ export function buildPaperTheme(mode: Mode): AppTheme {
       onPrimaryContainer: isDark ? '#E4F8A6' : '#1C2A00',
       secondary: isDark ? '#BFC8B5' : '#4A5245',
       onSecondary: isDark ? p.ink : '#FFFFFF',
-      secondaryContainer: isDark ? '#2E3A16' : p.lime,
-      onSecondaryContainer: isDark ? '#E4F8A6' : p.onLime,
+      // Paper fills every flat chip with this, selected or not: keep it neutral.
+      secondaryContainer: isDark ? '#2A2E29' : '#E3E6DB',
+      onSecondaryContainer: p.ink,
       tertiary: p.transfer,
       onTertiary: isDark ? p.bg : '#FFFFFF',
       tertiaryContainer: isDark ? '#2A2560' : '#E6E1FF',
