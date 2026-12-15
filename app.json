@@ -2,7 +2,10 @@
   "expo": {
     "name": "Family Money",
     "slug": "family-money",
-    "version": "0.3.4",
+    "version": "0.3.5",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "familymoney",
@@ -23,7 +26,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "app.familymoney.manager",
-      "versionCode": 7,
+      "versionCode": 8,
       "permissions": [
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
@@ -91,6 +94,9 @@
         "projectId": "83361d85-db6c-410b-a3b1-994d133b4918"
       }
     },
-    "owner": "karan48s-team"
+    "owner": "karan48s-team",
+    "updates": {
+      "url": "https://u.expo.dev/83361d85-db6c-410b-a3b1-994d133b4918"
+    }
   }
 }
