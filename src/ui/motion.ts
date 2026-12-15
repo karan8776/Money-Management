@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 
 import { duration, spring } from './tokens';
@@ -19,8 +20,10 @@ const STAGGER_MAX = 8;
 /**
  * Entrance for the `index`-th block of a screen: rises 12pt and fades in, 40ms after the one
  * before it. Only the first eight are staggered, so long lists don't trickle in.
+ * Not on web: there the entering animation pins blocks absolutely and they overlap.
  */
 export function enter(index = 0) {
+  if (Platform.OS === 'web') return undefined;
   return FadeInDown.withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] })
     .springify()
     .damping(spring.gentle.damping)
