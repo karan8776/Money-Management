@@ -1,7 +1,9 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, HelperText, SegmentedButtons, Switch, Text, TextInput, useTheme } from 'react-native-paper';
+import { useEffect, useState, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { TextInput, ThemeProvider } from 'react-native-paper';
+import Animated, { FadeIn, FadeInDown, FadeInRight, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { AccountType } from '@/db/schema';
@@ -15,8 +17,18 @@ import { createFamily, DEVICE, listMembers } from '@/repos/setup';
 import { pendingCount, type Backfill } from '@/repos/sms-inbox';
 import { readEnvelopeHeader, type EnvelopeHeader } from '@/sync/envelope';
 import { importFile } from '@/sync/family-sync';
-import { CategoryAvatar, Icon, muted } from '@/ui/components';
+import { BrandMark } from '@/ui/brand';
+import { CategoryAvatar, Icon } from '@/ui/components';
 import { useStore } from '@/ui/data';
+import { haptic } from '@/ui/haptics';
+import { Button, Callout, IconButton, Pressable, SegmentedControl, Toggle } from '@/ui/kit';
+import { spring } from '@/ui/motion';
+import { darkTheme, useTokens } from '@/ui/theme';
+import { alpha, dark, layout, LIME, radius, space, type } from '@/ui/tokens';
+
+/** Steps slide in from the right; on web the entering animation pins views, so it is skipped there. */
+const stepIn = Platform.OS === 'web' ? undefined : FadeInRight.springify().damping(spring.gentle.damping).stiffness(spring.gentle.stiffness);
+const STEP_NO: Partial<Record<string, number>> = { names: 1, cycle: 2, accounts: 3, passphrase: 4 };
 
 type Step = 'welcome' | 'names' | 'cycle' | 'accounts' | 'passphrase' | 'join' | 'whoami' | 'sms';
 
@@ -32,7 +44,7 @@ const EMOJIS = ['😀', '😊', '🧔', '👩', '👨', '👧', '👦', '🙂'];
 
 export default function Onboarding() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const [step, setStep] = useState<Step>('welcome');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +73,10 @@ export default function Onboarding() {
   const [smsBackfill, setSmsBackfill] = useState<Backfill>('30d');
   const [smsProblem, setSmsProblem] = useState<'denied' | 'blocked' | null>(null);
 
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const fail = (e: unknown) => {
+    haptic.error();
+    setError(e instanceof Error ? e.message : String(e));
+  };
 
   async function finishNewFamily() {
     setError(null);
@@ -137,6 +152,7 @@ export default function Onboarding() {
 
   /** The family is set up: on Android, offer to sync with bank SMS first. */
   function afterSetup() {
+    haptic.success();
     if (smsCaptureAvailable()) setStep('sms');
     else router.replace('/');
   }
@@ -158,303 +174,519 @@ export default function Onboarding() {
     }
   }
 
-  const body = (() => {
-    switch (step) {
-      case 'welcome':
-        return (
-          <View style={styles.center}>
-            <View style={[styles.logo, { backgroundColor: theme.colors.primaryContainer }]}>
-              <Icon name="piggy-bank-outline" size={56} color={theme.colors.primary} />
-            </View>
-            <Text variant="headlineMedium" style={styles.title}>
-              Family Money
-            </Text>
-            <Text variant="bodyLarge" style={[styles.center, muted(theme)]}>
-              Track spending together, see where money goes, and grow your savings. Everything stays encrypted on your phones,
-              with no account and no cloud.
-            </Text>
-            <View style={{ height: 24 }} />
-            <Button mode="contained" style={styles.wide} contentStyle={styles.btn} onPress={() => setStep('names')}>
-              Start a new family
-            </Button>
-            <Button mode="outlined" style={styles.wide} contentStyle={styles.btn} onPress={() => setStep('join')}>
-              Join partner / restore backup
-            </Button>
-          </View>
-        );
+  const input = {
+    mode: 'outlined' as const,
+    theme: { roundness: 16 },
+    outlineColor: p.outline,
+    activeOutlineColor: p.mode === 'dark' ? p.lime : p.ink,
+  };
+  const setAccount = (i: number, patch: Partial<AccountDraft>) => setAccounts((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
-      case 'names':
-        return (
-          <View style={styles.gap}>
-            <StepTitle n={1} title="Who is in the family?" />
-            <TextInput mode="outlined" label="Your name" value={me} onChangeText={setMe} autoFocus />
-            <EmojiRow value={meEmoji} onChange={setMeEmoji} />
-            <TextInput mode="outlined" label="Partner's name (optional)" value={partner} onChangeText={setPartner} />
-            {partner.trim() ? <EmojiRow value={partnerEmoji} onChange={setPartnerEmoji} /> : null}
-            <TextInput
-              mode="outlined"
-              label="Family name"
-              placeholder={me ? `${me}'s family` : 'Our family'}
-              value={familyName}
-              onChangeText={setFamilyName}
-            />
-            <Nav back={() => setStep('welcome')} next={() => setStep('cycle')} nextDisabled={!me.trim()} />
-          </View>
-        );
+  if (step === 'welcome') return <Welcome onStart={() => setStep('names')} onJoin={() => setStep('join')} />;
 
-      case 'cycle':
-        return (
-          <View style={styles.gap}>
-            <StepTitle n={2} title="When does your month start?" />
-            <Text variant="bodyMedium" style={muted(theme)}>
-              If salary arrives on the 25th, a month from the 25th to the 24th makes budgets match how money really flows.
-            </Text>
-            <View style={styles.chips}>
-              {[1, 25, 28].map((d) => (
-                <Chip key={d} selected={startDay === d} onPress={() => setStartDay(d)} showSelectedCheck>
-                  {d === 1 ? '1st (calendar month)' : `${d}th`}
-                </Chip>
-              ))}
-            </View>
-            <TextInput
-              mode="outlined"
-              label="Or another day (1–28)"
-              keyboardType="number-pad"
-              value={customDay}
-              onChangeText={(v) => {
-                setCustomDay(v);
-                const n = Number(v);
-                if (n >= 1 && n <= 28) setStartDay(n);
-              }}
-            />
-            <Nav back={() => setStep('names')} next={() => setStep('accounts')} />
-          </View>
-        );
+  let title = '';
+  let lede: string | undefined;
+  let content: ReactNode = null;
+  let back: (() => void) | undefined;
+  let action: ReactNode = null;
 
-      case 'accounts':
-        return (
-          <View style={styles.gap}>
-            <StepTitle n={3} title="Where is your money?" />
-            <Text variant="bodyMedium" style={muted(theme)}>
-              Add the accounts you use. Enter today’s balance (optional) so net worth is right. You can add more later.
-            </Text>
-            {accounts.map((a, i) => (
-              <View key={a.type} style={[styles.accountRow, { borderColor: theme.colors.outlineVariant }]}>
-                <View style={styles.row}>
-                  <CategoryAvatar icon={a.icon} color={theme.colors.primary} size={36} />
-                  <TextInput
-                    dense
-                    mode="flat"
-                    style={styles.flex}
-                    value={a.name}
-                    onChangeText={(name) => setAccounts((xs) => xs.map((x, j) => (j === i ? { ...x, name } : x)))}
-                  />
-                  <Switch value={a.enabled} onValueChange={(enabled) => setAccounts((xs) => xs.map((x, j) => (j === i ? { ...x, enabled } : x)))} />
-                </View>
-                {a.enabled ? (
-                  <TextInput
-                    dense
-                    mode="outlined"
-                    label={a.type === 'credit_card' ? 'Amount owed now (₹)' : 'Current balance (₹)'}
-                    keyboardType="decimal-pad"
-                    value={a.balance}
-                    onChangeText={(balance) => setAccounts((xs) => xs.map((x, j) => (j === i ? { ...x, balance } : x)))}
-                  />
-                ) : null}
-              </View>
+  switch (step) {
+    case 'names':
+      title = 'Who is in the family?';
+      lede = 'Names and faces show who paid for what. Your partner can join from their own phone later.';
+      back = () => setStep('welcome');
+      content = (
+        <>
+          <TextInput {...input} label="Your name" value={me} onChangeText={setMe} autoFocus />
+          <EmojiRow value={meEmoji} onChange={setMeEmoji} label="Your face" />
+          <TextInput {...input} label="Partner's name (optional)" value={partner} onChangeText={setPartner} />
+          {partner.trim() ? <EmojiRow value={partnerEmoji} onChange={setPartnerEmoji} label="Partner's face" /> : null}
+          <TextInput
+            {...input}
+            label="Family name"
+            placeholder={me ? `${me}'s family` : 'Our family'}
+            value={familyName}
+            onChangeText={setFamilyName}
+          />
+        </>
+      );
+      action = <Next onPress={() => setStep('cycle')} disabled={!me.trim()} />;
+      break;
+
+    case 'cycle':
+      title = 'When does your month start?';
+      lede = 'If salary arrives on the 25th, a month from the 25th to the 24th makes budgets match how money really flows.';
+      back = () => setStep('names');
+      content = (
+        <>
+          <View style={styles.dayGrid} accessibilityRole="radiogroup">
+            {[
+              { d: 1, label: '1st', hint: 'Calendar month' },
+              { d: 25, label: '25th', hint: 'Salary on the 25th' },
+              { d: 28, label: '28th', hint: 'Month-end salary' },
+            ].map((o) => (
+              <ChoiceTile
+                key={o.d}
+                selected={startDay === o.d}
+                onPress={() => (setStartDay(o.d), setCustomDay(''))}
+                title={o.label}
+                caption={o.hint}
+              />
             ))}
-            <Nav back={() => setStep('cycle')} next={() => setStep('passphrase')} nextDisabled={!accounts.some((a) => a.enabled)} />
           </View>
-        );
+          <TextInput
+            {...input}
+            label="Or another day (1–28)"
+            keyboardType="number-pad"
+            value={customDay}
+            onChangeText={(v) => {
+              setCustomDay(v);
+              const n = Number(v);
+              if (n >= 1 && n <= 28) setStartDay(n);
+            }}
+          />
+        </>
+      );
+      action = <Next onPress={() => setStep('accounts')} />;
+      break;
 
-      case 'passphrase':
-        return (
-          <View style={styles.gap}>
-            <StepTitle n={4} title="Set a family passphrase" />
-            <Text variant="bodyMedium" style={muted(theme)}>
-              It encrypts the sync files and backups you share between phones. Your partner enters the same passphrase to join.
-              Write it down: without it, backups cannot be opened.
-            </Text>
-            <TextInput mode="outlined" label="Passphrase" secureTextEntry value={pass} onChangeText={setPass} autoCapitalize="none" />
-            <TextInput mode="outlined" label="Repeat passphrase" secureTextEntry value={pass2} onChangeText={setPass2} autoCapitalize="none" />
-            <HelperText type="info">Tip: four random words, like “mango river seven kite”.</HelperText>
-            <Nav back={() => setStep('accounts')} next={finishNewFamily} nextLabel="Create family" busy={busy} />
+    case 'accounts':
+      title = 'Where is your money?';
+      lede = 'Turn on the accounts you use. Today’s balance is optional but makes net worth right. You can add more later.';
+      back = () => setStep('cycle');
+      content = accounts.map((a, i) => (
+        <View key={a.type} style={[styles.account, { backgroundColor: p.surface, borderColor: a.enabled ? p.outline : p.hairline }]}>
+          <View style={styles.row}>
+            <CategoryAvatar icon={a.icon} color={a.type === 'credit_card' ? p.chartExpense : p.chartIncome} size={40} />
+            <View style={{ flex: 1 }}>
+              <TextInput
+                dense
+                mode="flat"
+                value={a.name}
+                onChangeText={(name) => setAccount(i, { name })}
+                style={{ backgroundColor: 'transparent' }}
+                underlineColor="transparent"
+                accessibilityLabel="Account name"
+              />
+            </View>
+            <Toggle value={a.enabled} onValueChange={(enabled) => setAccount(i, { enabled })} accessibilityLabel={`Use ${a.name}`} />
           </View>
-        );
-
-      case 'join':
-        return (
-          <View style={styles.gap}>
-            <StepTitle title="Join or restore" />
-            <Text variant="bodyMedium" style={muted(theme)}>
-              Ask your partner to open Family Money → More → Family sync → “Send sync file”, and share it to this phone (WhatsApp,
-              Nearby Share, email…). Or choose a backup file (.fmbackup) to restore.
-            </Text>
-            <Button mode="outlined" icon="file-download-outline" onPress={chooseFile}>
-              {file ? 'Choose a different file' : 'Choose file'}
-            </Button>
-            {file ? (
-              <>
-                <Text variant="bodyMedium">
-                  {file.header.kind === 'backup' ? 'Backup' : 'Sync file'} from <Text style={{ fontWeight: '700' }}>{file.header.from}</Text>,{' '}
-                  {new Date(file.header.createdAt).toLocaleString()}
-                </Text>
-                <TextInput mode="outlined" label="Family passphrase" secureTextEntry value={pass} onChangeText={setPass} autoCapitalize="none" />
-              </>
-            ) : null}
-            <Nav back={() => setStep('welcome')} next={importChosen} nextLabel="Import" nextDisabled={!file || !pass} busy={busy} />
-          </View>
-        );
-
-      case 'whoami':
-        return <WhoAmI onPick={chooseMe} />;
-
-      case 'sms':
-        return (
-          <View style={styles.gap}>
-            <StepTitle title="Sync with bank SMS?" />
-            <Text variant="bodyMedium" style={muted(theme)}>
-              Family Money can read bank, card and UPI messages on this phone and add the spends for you. Only messages from banks
-              (senders like VM-HDFCBK) are read, never ones from people. Nothing leaves this phone.
-            </Text>
-            <Text variant="labelLarge">Read messages from</Text>
-            <SegmentedButtons
-              value={smsBackfill}
-              onValueChange={(v) => setSmsBackfill(v as Backfill)}
-              buttons={[
-                { value: 'none', label: 'From now' },
-                { value: '30d', label: '30 days' },
-                { value: '180d', label: '6 months' },
-              ]}
+          {a.enabled ? (
+            <TextInput
+              {...input}
+              dense
+              label={a.type === 'credit_card' ? 'Amount owed now (₹)' : 'Current balance (₹)'}
+              keyboardType="decimal-pad"
+              value={a.balance}
+              onChangeText={(balance) => setAccount(i, { balance })}
             />
-            <HelperText type="info" style={{ paddingHorizontal: 0 }}>
-              Older messages wait for a quick review instead of being added straight away. If the balances you entered already include
-              them, untick them there. You can re-sync any time from More → Bank SMS.
-            </HelperText>
-            {smsProblem ? (
-              <View style={{ gap: 8 }}>
-                <Text variant="bodyMedium" style={{ color: theme.colors.error }}>
-                  {smsProblem === 'blocked'
-                    ? 'SMS access was turned down before, so Android won’t ask again. Allow “SMS” in the app’s permissions, then try again.'
-                    : 'Family Money needs SMS access to read bank messages.'}
-                </Text>
-                {smsProblem === 'blocked' ? (
-                  <Button mode="outlined" icon="cog-outline" onPress={() => Linking.openSettings()} style={{ alignSelf: 'flex-start' }}>
+          ) : null}
+        </View>
+      ));
+      action = <Next onPress={() => setStep('passphrase')} disabled={!accounts.some((a) => a.enabled)} />;
+      break;
+
+    case 'passphrase':
+      title = 'Set a family passphrase';
+      lede = 'It locks the sync files and backups you share between phones. Your partner enters the same one to join.';
+      back = () => setStep('accounts');
+      content = (
+        <>
+          <TextInput {...input} label="Passphrase" secureTextEntry value={pass} onChangeText={setPass} autoCapitalize="none" />
+          <TextInput
+            {...input}
+            label="Repeat passphrase"
+            secureTextEntry
+            value={pass2}
+            onChangeText={setPass2}
+            autoCapitalize="none"
+            right={
+              pass2 ? (
+                <TextInput.Icon icon={pass2 === pass ? 'check-circle' : 'close-circle-outline'} color={pass2 === pass ? p.positive : p.inkMuted} />
+              ) : undefined
+            }
+          />
+          <Strength length={pass.length} />
+          <Callout
+            tone="warning"
+            icon="pencil-outline"
+            title="Write it down"
+            body="Without it, backups cannot be opened, not even by us. Four random words work well, like “mango river seven kite”."
+          />
+        </>
+      );
+      action = (
+        <Button mode="contained" icon="shield-check-outline" onPress={finishNewFamily} loading={busy} disabled={busy} style={styles.wide}>
+          Create family
+        </Button>
+      );
+      break;
+
+    case 'join':
+      title = 'Join or restore';
+      lede = 'Ask your partner to open Family Money → More → Family sync → “Send sync file” and share it here, or pick a backup (.fmbackup).';
+      back = () => setStep('welcome');
+      content = (
+        <>
+          <Button mode="tonal" icon="file-download-outline" onPress={chooseFile} style={styles.wide}>
+            {file ? 'Choose a different file' : 'Choose file'}
+          </Button>
+          {file ? (
+            <>
+              <View style={[styles.fileCard, { backgroundColor: p.surface, borderColor: p.hairline }]}>
+                <CategoryAvatar icon={file.header.kind === 'backup' ? 'backup-restore' : 'sync'} color={p.chartTransfer} size={40} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[type.titleSm, { color: p.ink }]}>
+                    {file.header.kind === 'backup' ? 'Backup' : 'Sync file'} from {file.header.from}
+                  </Text>
+                  <Text style={[type.bodySm, { color: p.inkMuted }]}>{new Date(file.header.createdAt).toLocaleString()}</Text>
+                </View>
+              </View>
+              <TextInput {...input} label="Family passphrase" secureTextEntry value={pass} onChangeText={setPass} autoCapitalize="none" />
+            </>
+          ) : null}
+        </>
+      );
+      action = <Next label="Import" onPress={importChosen} disabled={!file || !pass} busy={busy} />;
+      break;
+
+    case 'whoami':
+      title = 'Which one is you?';
+      lede = 'This phone will record spends as yours by default.';
+      content = <WhoAmI onPick={chooseMe} />;
+      break;
+
+    case 'sms':
+      title = 'Sync with bank SMS?';
+      lede =
+        'Family Money can read bank, card and UPI messages on this phone and add the spends for you. Only messages from banks (senders like VM-HDFCBK) are read, never ones from people. Nothing leaves this phone.';
+      content = (
+        <>
+          <Text style={[type.overline, { color: p.inkMuted }]}>READ MESSAGES FROM</Text>
+          <SegmentedControl
+            value={smsBackfill}
+            onValueChange={(v) => setSmsBackfill(v as Backfill)}
+            buttons={[
+              { value: 'none', label: 'From now' },
+              { value: '30d', label: '30 days' },
+              { value: '180d', label: '6 months' },
+            ]}
+          />
+          <Text style={[type.bodySm, { color: p.inkMuted }]}>
+            Older messages wait for a quick review instead of being added straight away. If the balances you entered already include them, untick them
+            there. You can re-sync any time from More → Bank SMS.
+          </Text>
+          {smsProblem ? (
+            <Callout
+              tone="danger"
+              icon="message-alert-outline"
+              title={smsProblem === 'blocked' ? 'SMS access is turned off' : 'SMS access is needed'}
+              body={
+                smsProblem === 'blocked'
+                  ? 'It was turned down before, so Android won’t ask again. Allow “SMS” in the app’s permissions, then try again.'
+                  : 'Family Money needs SMS access to read bank messages.'
+              }
+              actions={
+                smsProblem === 'blocked' ? (
+                  <Button compact mode="outlined" icon="cog-outline" onPress={() => Linking.openSettings()}>
                     Open app settings
                   </Button>
-                ) : null}
+                ) : null
+              }
+            />
+          ) : null}
+        </>
+      );
+      action = (
+        <View style={{ gap: space.sm }}>
+          <Button mode="contained" icon="message-text-lock-outline" onPress={syncSms} loading={busy} disabled={busy} style={styles.wide}>
+            Allow SMS access and sync
+          </Button>
+          <Button onPress={() => router.replace('/')} disabled={busy} style={styles.wide}>
+            Not now
+          </Button>
+        </View>
+      );
+      break;
+  }
+
+  const n = STEP_NO[step];
+  return (
+    <SafeAreaView style={[styles.flex, { backgroundColor: p.bg }]}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
+        <View style={styles.topBar}>
+          {back ? <IconButton icon="arrow-left" onPress={back} disabled={busy} accessibilityLabel="Back" /> : <View style={{ width: 40 }} />}
+          {n ? <Progress step={n} /> : <View style={{ flex: 1 }} />}
+          <View style={{ width: 40 }} />
+        </View>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <Animated.View key={step} entering={stepIn} style={styles.body}>
+            <View style={{ gap: space.sm }}>
+              {n ? <Text style={[type.overline, { color: p.mode === 'dark' ? p.lime : p.link }]}>STEP {n} OF 4</Text> : null}
+              <Text style={[type.display, { color: p.ink }]} accessibilityRole="header">
+                {title}
+              </Text>
+              {lede ? <Text style={[type.body, { color: p.inkMuted }]}>{lede}</Text> : null}
+            </View>
+            <View style={styles.fields}>{content}</View>
+          </Animated.View>
+        </ScrollView>
+        {action || error || busy ? (
+          <View style={[styles.actionBar, { borderTopColor: p.hairline, backgroundColor: p.bg }]}>
+            {error ? (
+              <View style={styles.errorRow} accessibilityLiveRegion="polite">
+                <Icon name="alert-circle-outline" size={18} color={p.danger} />
+                <Text style={[type.bodySm, { color: p.danger, flex: 1 }]}>{error}</Text>
               </View>
             ) : null}
-            <Button mode="contained" icon="message-text-lock-outline" onPress={syncSms} loading={busy} disabled={busy} contentStyle={styles.btn}>
-              Allow SMS access and sync
-            </Button>
-            <Button onPress={() => router.replace('/')} disabled={busy}>
-              Not now
-            </Button>
+            {busy ? (
+              <Text style={[type.bodySm, { color: p.inkMuted, textAlign: 'center' }]}>
+                {step === 'sms' ? 'Reading bank messages…' : 'Securing your keys… this takes a moment.'}
+              </Text>
+            ) : null}
+            {action}
           </View>
-        );
-    }
-  })();
-
-  return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: theme.colors.background }]}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          {body}
-          {error ? (
-            <HelperText type="error" visible style={{ textAlign: 'center' }}>
-              {error}
-            </HelperText>
-          ) : null}
-          {busy ? (
-            <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center' }]}>
-              {step === 'sms' ? 'Reading bank messages…' : 'Securing your keys… this takes a moment.'}
-            </Text>
-          ) : null}
-        </ScrollView>
+        ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-function WhoAmI({ onPick }: { onPick: (id: string, name: string) => void }) {
-  const store = useStore();
-  const members = listMembers(store);
+/** The first screen: always ink, whatever the phone's theme, with the mark rising in. */
+function Welcome({ onStart, onJoin }: { onStart: () => void; onJoin: () => void }) {
+  const web = Platform.OS === 'web';
   return (
-    <View style={styles.gap}>
-      <StepTitle title="Which one is you?" />
-      {members.map((m) => (
-        <Button key={m.id} mode="outlined" contentStyle={styles.btn} onPress={() => onPick(m.id, m.name)}>
-          {`${m.emoji}  ${m.name}`}
-        </Button>
+    <ThemeProvider theme={darkTheme}>
+      <SafeAreaView style={[styles.flex, { backgroundColor: dark.bg }]}>
+        <LinearGradient
+          colors={[alpha(LIME, 0.22), alpha(LIME, 0)]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 0.6 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+        <ScrollView contentContainerStyle={styles.welcome}>
+          <Animated.View entering={web ? undefined : FadeIn.duration(500)} style={{ gap: space.x3 }}>
+            <BrandMark size={88} />
+            <View style={{ gap: space.md }}>
+              <Text style={[type.hero, { color: dark.ink }]}>
+                Money,{'\n'}
+                <Text style={{ color: LIME }}>together.</Text>
+              </Text>
+              <Text style={[type.body, { color: dark.inkMuted, fontSize: 17, lineHeight: 25 }]}>
+                Track spending as a family, see where money goes, and grow your savings.
+              </Text>
+            </View>
+            <View style={{ gap: space.md }}>
+              {[
+                { icon: 'lock-outline', text: 'Encrypted on your phones' },
+                { icon: 'account-off-outline', text: 'No account, no cloud' },
+                { icon: 'wifi-off', text: 'Works fully offline' },
+              ].map((f, i) => (
+                <Animated.View key={f.icon} entering={web ? undefined : FadeInDown.delay(200 + i * 80).springify()} style={styles.feature}>
+                  <View style={[styles.featureIcon, { backgroundColor: alpha(LIME, 0.14) }]}>
+                    <Icon name={f.icon} size={18} color={LIME} />
+                  </View>
+                  <Text style={[type.titleSm, { color: dark.ink }]}>{f.text}</Text>
+                </Animated.View>
+              ))}
+            </View>
+          </Animated.View>
+        </ScrollView>
+        <View style={styles.welcomeActions}>
+          <Button mode="lime" icon="arrow-right" onPress={onStart} style={styles.wide}>
+            Start a new family
+          </Button>
+          <Button mode="outlined" onPress={onJoin} style={styles.wide}>
+            Join partner / restore backup
+          </Button>
+        </View>
+      </SafeAreaView>
+    </ThemeProvider>
+  );
+}
+
+/** Four segments that fill as the steps go by. */
+function Progress({ step }: { step: number }) {
+  return (
+    <View
+      style={styles.progress}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 1, max: 4, now: step }}
+      accessibilityLabel={`Step ${step} of 4`}
+    >
+      {[1, 2, 3, 4].map((i) => (
+        <Segment key={i} on={i <= step} />
       ))}
     </View>
   );
 }
 
-function StepTitle({ n, title }: { n?: number; title: string }) {
-  const theme = useTheme();
+function Segment({ on }: { on: boolean }) {
+  const p = useTokens();
+  const v = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    v.set(withSpring(on ? 1 : 0, spring.ui));
+  }, [on, v]);
+  const fill = useAnimatedStyle(() => ({ width: `${v.get() * 100}%` }));
   return (
-    <View style={{ gap: 4, marginBottom: 4 }}>
-      {n ? (
-        <Text variant="labelLarge" style={{ color: theme.colors.primary }}>
-          Step {n} of 4
-        </Text>
-      ) : null}
-      <Text variant="headlineSmall" style={styles.title}>
-        {title}
+    <View style={[styles.segment, { backgroundColor: p.track }]}>
+      <Animated.View style={[styles.segmentFill, { backgroundColor: p.mode === 'dark' ? p.lime : p.ink }, fill]} />
+    </View>
+  );
+}
+
+function Next({ onPress, disabled, busy, label = 'Next' }: { onPress: () => void; disabled?: boolean; busy?: boolean; label?: string }) {
+  return (
+    <Button mode="contained" icon="arrow-right" onPress={onPress} disabled={disabled || busy} loading={busy} style={styles.wide}>
+      {label}
+    </Button>
+  );
+}
+
+function ChoiceTile({ selected, onPress, title, caption }: { selected: boolean; onPress: () => void; title: string; caption: string }) {
+  const p = useTokens();
+  const ring = p.mode === 'dark' ? p.lime : p.ink;
+  return (
+    <Pressable
+      feedback="select"
+      scaleTo={0.96}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={`${title}, ${caption}`}
+      style={[
+        styles.choice,
+        { backgroundColor: p.surface, borderColor: selected ? ring : p.hairline, borderWidth: selected ? 2 : StyleSheet.hairlineWidth },
+      ]}
+    >
+      <Text style={[type.headline, { color: p.ink }]}>{title}</Text>
+      <Text style={[type.bodySm, { color: p.inkMuted }]} numberOfLines={2}>
+        {caption}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Strength({ length }: { length: number }) {
+  const p = useTokens();
+  const ok = length >= 8;
+  const pct = Math.min(100, (length / 16) * 100);
+  return (
+    <View style={{ gap: space.xs }}>
+      <View style={[styles.strength, { backgroundColor: p.track }]}>
+        <View style={{ width: `${pct}%`, height: '100%', borderRadius: 3, backgroundColor: ok ? p.chartIncome : p.warning }} />
+      </View>
+      <Text style={[type.bodySm, { color: ok ? p.inkMuted : p.warning }]}>
+        {ok ? 'Long enough. Longer is stronger.' : `At least 8 characters (${length} so far)`}
       </Text>
     </View>
   );
 }
 
-function EmojiRow({ value, onChange }: { value: string; onChange: (e: string) => void }) {
+function WhoAmI({ onPick }: { onPick: (id: string, name: string) => void }) {
+  const store = useStore();
+  const p = useTokens();
+  const members = listMembers(store);
   return (
-    <View style={styles.chips}>
-      {EMOJIS.map((e) => (
-        <Chip key={e} selected={value === e} onPress={() => onChange(e)} compact>
-          {e}
-        </Chip>
+    <View style={styles.dayGrid}>
+      {members.map((m) => (
+        <Pressable
+          key={m.id}
+          onPress={() => onPick(m.id, m.name)}
+          scaleTo={0.96}
+          style={[
+            styles.choice,
+            { backgroundColor: p.surface, borderColor: p.hairline, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center' },
+          ]}
+          accessibilityLabel={m.name}
+        >
+          <Text style={{ fontSize: 40 }}>{m.emoji}</Text>
+          <Text style={[type.titleSm, { color: p.ink }]}>{m.name}</Text>
+        </Pressable>
       ))}
     </View>
   );
 }
 
-function Nav({
-  back,
-  next,
-  nextLabel = 'Next',
-  nextDisabled,
-  busy,
-}: {
-  back: () => void;
-  next: () => void;
-  nextLabel?: string;
-  nextDisabled?: boolean;
-  busy?: boolean;
-}) {
+function EmojiRow({ value, onChange, label }: { value: string; onChange: (e: string) => void; label: string }) {
+  const p = useTokens();
+  const ring = p.mode === 'dark' ? p.lime : p.ink;
   return (
-    <View style={[styles.row, { justifyContent: 'space-between', marginTop: 12 }]}>
-      <Button onPress={back} disabled={busy}>
-        Back
-      </Button>
-      <Button mode="contained" onPress={next} disabled={nextDisabled || busy} loading={busy} contentStyle={styles.btn}>
-        {nextLabel}
-      </Button>
+    <View style={styles.emojis} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {EMOJIS.map((e) => (
+        <Pressable
+          key={e}
+          feedback="select"
+          scaleTo={0.9}
+          onPress={() => onChange(e)}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: value === e }}
+          accessibilityLabel={e}
+          style={[styles.emoji, { backgroundColor: value === e ? alpha(ring, 0.12) : p.surface, borderColor: value === e ? ring : p.hairline }]}
+        >
+          <Text style={{ fontSize: 20 }}>{e}</Text>
+        </Pressable>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  scroll: { padding: 24, gap: 16, flexGrow: 1, justifyContent: 'center', maxWidth: 560, width: '100%', alignSelf: 'center' },
-  center: { alignItems: 'center', textAlign: 'center', gap: 12 },
-  logo: { width: 104, height: 104, borderRadius: 52, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  title: { fontWeight: '700' },
   wide: { alignSelf: 'stretch' },
-  btn: { paddingVertical: 6 },
-  gap: { gap: 12 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  accountRow: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 12, gap: 8 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingHorizontal: space.md,
+    height: 56,
+    maxWidth: 560,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  progress: { flex: 1, flexDirection: 'row', gap: 6 },
+  segment: { flex: 1, height: 4, borderRadius: 2, overflow: 'hidden' },
+  segmentFill: { height: '100%', borderRadius: 2 },
+  scroll: { padding: layout.screenMargin + 4, paddingTop: space.lg, flexGrow: 1, maxWidth: 560, width: '100%', alignSelf: 'center' },
+  body: { gap: space.xxl },
+  fields: { gap: space.lg },
+  actionBar: {
+    paddingHorizontal: layout.screenMargin + 4,
+    paddingTop: space.md,
+    paddingBottom: space.lg,
+    gap: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    maxWidth: 560,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  account: { borderWidth: 1, borderRadius: radius.lg, padding: space.md, gap: space.sm },
+  dayGrid: { flexDirection: 'row', gap: space.sm },
+  choice: { flex: 1, borderRadius: radius.lg, padding: space.lg, gap: space.xs, minHeight: 96 },
+  emojis: { flexDirection: 'row', gap: 6 },
+  emoji: { flex: 1, aspectRatio: 1, maxWidth: 52, borderRadius: radius.sm + 2, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  strength: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  fileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.lg,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  welcome: { flexGrow: 1, justifyContent: 'center', padding: space.x3, maxWidth: 560, width: '100%', alignSelf: 'center' },
+  feature: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  featureIcon: { width: 36, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  welcomeActions: {
+    paddingHorizontal: space.x3,
+    paddingBottom: space.xxl,
+    paddingTop: space.md,
+    gap: space.sm,
+    maxWidth: 560,
+    width: '100%',
+    alignSelf: 'center',
+  },
 });
