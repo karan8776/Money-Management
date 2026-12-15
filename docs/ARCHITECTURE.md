@@ -5,7 +5,7 @@
 | Concern | Choice |
 |---|---|
 | App | Expo SDK 58 · React Native · TypeScript · Expo Router (file routes in `src/app/`) |
-| UI | React Native Paper (Material 3, light/dark), `react-native-gifted-charts` (SVG) |
+| UI | "Ink & Lime" design system in `src/ui` (tokens, Bricolage Grotesque + Inter, kit primitives, custom SVG + Reanimated charts, haptics), React Native Paper (MD3, re-themed from the tokens) for inputs and dialogs, FlashList for long lists |
 | Storage | `expo-sqlite` with **SQLCipher** + Drizzle ORM (schema in `src/db/schema.ts`, SQL migrations in `drizzle/`) |
 | Crypto | `@noble/hashes` (scrypt, SHA-256), `@noble/ciphers` (XChaCha20-Poly1305), `expo-crypto` for the secure RNG |
 | Device | `expo-secure-store` (Keystore), `expo-local-authentication`, `expo-notifications`, `expo-file-system`, `expo-sharing`, `expo-document-picker` |
@@ -31,7 +31,7 @@ src/
   import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing;
               bank / card / UPI SMS parsing (sms.ts)
   platform/   device glue: secure storage, files/share sheet, reminders, lock, startup tasks, bank SMS reading (sms.ts)
-  ui/         theme, shared components, charts, React hooks (useQuery, useStore)
+  ui/         tokens, theme, kit/ (buttons, sheets, hero, keypad…), viz/ (charts), haptics, motion, React hooks (useQuery, useStore)
   seed/       default Indian categories and account types
 drizzle/      generated SQL migrations
 modules/
@@ -190,3 +190,11 @@ carries exactly the same change sets.
     in light and dark mode.
   - financial health before and after adding insurance (3 months imported by CSV), term and employer health policies,
     the Home card and the More menu, in light and dark mode.
+
+## Design system
+
+- **Tokens** (`src/ui/tokens.ts`): the dark and light palettes, spacing on a 4pt grid, radii, type scale, springs and durations. Contrast is unit-tested (`tokens.test.ts`). Category colors are user data and are only tinted for display (`categoryTint`), never rewritten.
+- **Theme** (`src/ui/theme.ts`): builds Paper's MD3 theme and the navigation theme from the tokens, so Paper widgets and `variant=` text follow the brand. `useTokens()` gives screens the active palette.
+- **Kit** (`src/ui/kit/`): the shared primitives (Pressable with spring and haptic, Button, Chip, SegmentedControl, Toggle, HeroCard, StatGroup, ListGroup, Callout, Sheet, AnimatedAmount, AmountPad). New screens build from these.
+- **Charts** (`src/ui/viz/`): SVG + Reanimated columns, area line, segment bar and meters with scrubbing on the UI thread. Income, spending and transfers use teal, coral and violet (never green vs red).
+- **Feel**: `haptics.ts` maps semantic haptics (tap, select, key, tick, threshold, success, error) to Android and iOS; `motion.ts` holds the shared easing, springs and entrances. Theme mode and haptics are per-phone settings (`DEVICE.themeMode`, `DEVICE.haptics`), changed in More → Appearance & feel.
