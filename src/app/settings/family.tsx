@@ -1,20 +1,22 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, Dialog, HelperText, List, Portal, Text, TextInput, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Dialog, Portal } from 'react-native-paper';
 
 import type { Member } from '@/db/schema';
 import { saveMember } from '@/repos/manage';
 import { DEVICE, listMembers, monthStartDay, SETTINGS } from '@/repos/setup';
 import { MEMBER_COLORS } from '@/seed/defaults';
-import { Card, muted, SectionTitle } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
+import { Button, Chip, Field, Hint, IconButton, ListGroup, ListRow, Pressable, Section, SegmentedControl } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { layout, radius, space, type } from '@/ui/tokens';
 
 const EMOJIS = ['😀', '😊', '🧔', '👩', '👨', '👧', '👦', '👵', '👴', '🙂'];
 
 export default function FamilySettings() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const members = useQuery(listMembers);
   const meId = useQuery((s) => s.getDevice(DEVICE.meMemberId));
   const familyName = useQuery((s) => s.getFamilySetting(SETTINGS.familyName, ''));
@@ -31,88 +33,109 @@ export default function FamilySettings() {
     setEdit(m ? { id: m.id, name: m.name, emoji: m.emoji, color: m.color } : { name: '', emoji: '🙂', color: MEMBER_COLORS[members.length % MEMBER_COLORS.length] });
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: 'Family & members' }} />
-      <Card style={{ gap: 12 }}>
-        <TextInput
-          mode="outlined"
+      <Section title="Names">
+        <Field
           label="Family name"
           value={famDraft ?? familyName}
           onChangeText={setFamDraft}
           onBlur={() => famDraft !== null && store.setFamilySetting(SETTINGS.familyName, famDraft.trim() || 'Our family')}
         />
-        <TextInput
-          mode="outlined"
+        <Field
           label="This phone's name (shown to your partner)"
           value={devDraft ?? deviceName}
           onChangeText={setDevDraft}
           onBlur={() => devDraft !== null && store.setDevice(DEVICE.deviceName, devDraft.trim() || 'My phone')}
         />
-      </Card>
+      </Section>
 
-      <SectionTitle title="Members" action={<Button onPress={() => openEdit()}>Add</Button>} />
-      <Card padded={false}>
-        {members.map((m) => (
-          <List.Item
-            key={m.id}
-            title={`${m.emoji}  ${m.name}`}
-            description={m.id === meId ? 'This is you on this phone' : undefined}
-            onPress={() => openEdit(m)}
-            right={() =>
-              m.id !== meId ? (
-                <Button compact onPress={() => store.setDevice(DEVICE.meMemberId, m.id)}>
-                  This is me
-                </Button>
-              ) : null
-            }
-          />
-        ))}
-      </Card>
+      <View style={{ gap: space.sm }}>
+        <View style={styles.titleRow}>
+          <Text style={[type.overline, { color: p.inkMuted }]} accessibilityRole="header">
+            MEMBERS
+          </Text>
+          <Button compact icon="plus" onPress={() => openEdit()}>
+            Add
+          </Button>
+        </View>
+        <ListGroup>
+          {members.map((m) => (
+            <ListRow
+              key={m.id}
+              left={
+                <View style={[styles.face, { backgroundColor: p.mode === 'dark' ? p.raised : p.sunken }]}>
+                  <Text style={{ fontSize: 20 }}>{m.emoji}</Text>
+                </View>
+              }
+              title={m.name}
+              description={m.id === meId ? 'This is you on this phone' : undefined}
+              right={
+                <View style={styles.memberActions}>
+                  {m.id !== meId ? (
+                    <Button compact mode="tonal" onPress={() => store.setDevice(DEVICE.meMemberId, m.id)}>
+                      This is me
+                    </Button>
+                  ) : null}
+                  <IconButton icon="pencil-outline" size={20} onPress={() => openEdit(m)} accessibilityLabel={`Edit ${m.name}`} />
+                </View>
+              }
+            />
+          ))}
+        </ListGroup>
+      </View>
 
-      <SectionTitle title="Month starts on" />
-      <Card style={{ gap: 8 }}>
-        <Text variant="bodyMedium" style={muted(theme)}>
-          Budgets and reports run from this day to the day before it next month. Many families use their salary day.
-        </Text>
+      <Section
+        title="Month starts on"
+        footnote="Budgets and reports run from this day to the day before it next month. Many families use their salary day."
+      >
         <View style={styles.chips}>
           {[1, 5, 7, 10, 15, 20, 25, 26, 28].map((d) => (
-            <Chip key={d} selected={startDay === d} onPress={() => store.setFamilySetting(SETTINGS.monthStartDay, d)}>
+            <Chip key={d} selected={startDay === d} onPress={() => store.setFamilySetting(SETTINGS.monthStartDay, d)} style={styles.dayChip}>
               {String(d)}
             </Chip>
           ))}
         </View>
-      </Card>
+      </Section>
 
-      <SectionTitle title="Planning assumption" />
-      <Card style={{ gap: 8 }}>
-        <Text variant="bodyMedium" style={muted(theme)}>
-          Expected yearly return used in “if you invested this” examples. Equity mutual funds have historically returned roughly
-          10–12% over long periods; nothing is guaranteed.
-        </Text>
-        <View style={styles.chips}>
-          {[7, 8, 10, 12].map((r) => (
-            <Chip key={r} selected={assumedReturn === r} onPress={() => store.setFamilySetting(SETTINGS.assumedReturn, r)}>
-              {`${r}%`}
-            </Chip>
-          ))}
-        </View>
-      </Card>
+      <Section
+        title="Planning assumption"
+        footnote="Expected yearly return used in “if you invested this” examples. Equity mutual funds have historically returned roughly 10–12% over long periods; nothing is guaranteed."
+      >
+        <SegmentedControl
+          value={String(assumedReturn)}
+          onValueChange={(r) => store.setFamilySetting(SETTINGS.assumedReturn, Number(r))}
+          buttons={[7, 8, 10, 12].map((r) => ({ value: String(r), label: `${r}%` }))}
+        />
+      </Section>
 
       <Portal>
         <Dialog visible={!!edit} onDismiss={() => setEdit(null)} style={{ maxWidth: 480, alignSelf: 'center', width: '92%' }}>
           <Dialog.Title>{edit?.id ? 'Edit member' : 'Add member'}</Dialog.Title>
           <Dialog.Content style={{ gap: 12 }}>
-            <TextInput mode="outlined" label="Name" value={edit?.name ?? ''} onChangeText={(name) => setEdit((e) => e && { ...e, name })} />
+            <Field label="Name" value={edit?.name ?? ''} onChangeText={(name) => setEdit((e) => e && { ...e, name })} />
             <View style={styles.chips}>
               {EMOJIS.map((e) => (
-                <Chip key={e} compact selected={edit?.emoji === e} onPress={() => setEdit((x) => x && { ...x, emoji: e })}>
-                  {e}
-                </Chip>
+                <Pressable
+                  key={e}
+                  feedback="select"
+                  scaleTo={0.9}
+                  onPress={() => setEdit((x) => x && { ...x, emoji: e })}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: edit?.emoji === e }}
+                  accessibilityLabel={e}
+                  style={[
+                    styles.emoji,
+                    { borderColor: edit?.emoji === e ? (p.mode === 'dark' ? p.lime : p.ink) : p.hairline, borderWidth: edit?.emoji === e ? 2 : 1 },
+                  ]}
+                >
+                  <Text style={{ fontSize: 22 }}>{e}</Text>
+                </Pressable>
               ))}
             </View>
-            {error ? <HelperText type="error">{error}</HelperText> : null}
+            <Hint error>{error}</Hint>
           </Dialog.Content>
-          <Dialog.Actions>
+          <Dialog.Actions style={{ gap: 8 }}>
             <Button onPress={() => setEdit(null)}>Cancel</Button>
             <Button
               mode="contained"
@@ -136,6 +159,11 @@ export default function FamilySettings() {
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginLeft: space.xs, marginBottom: -space.xs },
+  memberActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginRight: -space.sm },
+  face: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  dayChip: { minWidth: 48, alignItems: 'center' },
+  emoji: { width: 46, height: 46, borderRadius: radius.sm + 4, alignItems: 'center', justifyContent: 'center' },
 });

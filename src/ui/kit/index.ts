@@ -1,9 +1,11 @@
 export { AmountPad, AnimatedAmount, HiddenAware, keypadText, useShake } from './amount';
 export { Badge, Button, IconButton, wash, type ButtonMode } from './button';
 export { Callout, type CalloutTone } from './callout';
+export { Checkbox, RadioMark, RadioRow } from './checkbox';
 export { Chip } from './chip';
+export { Field, Hint, SearchField, Section } from './field';
 export { HeroCard, Overline, StatGroup, StatTile } from './hero';
-export { ListGroup, ListRow } from './list';
+export { IconTile, ListGroup, ListRow } from './list';
 export { Pressable, type Feedback, type PressProps } from './pressable';
 export { SegmentedControl, type Segment } from './segmented';
 export { Sheet } from './sheet';

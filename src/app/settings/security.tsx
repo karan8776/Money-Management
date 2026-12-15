@@ -1,17 +1,28 @@
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet } from 'react-native';
-import { HelperText, List, Switch, Text, useTheme } from 'react-native-paper';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { canUseDeviceLock, unlock } from '@/platform/lock';
 import { ensureReminderPermission, rescheduleReminders } from '@/platform/reminders';
 import { DEVICE } from '@/repos/setup';
-import { Card, muted } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
+import { IconTile, ListGroup, ListRow, Toggle } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { layout, radius, space, type } from '@/ui/tokens';
+
+const PROTECTIONS: { icon: string; title: string; body: string }[] = [
+  { icon: 'database-lock-outline', title: 'Encrypted on this phone', body: 'SQLCipher with a 256-bit key held in the Android Keystore.' },
+  {
+    icon: 'file-lock-outline',
+    title: 'Encrypted files',
+    body: 'Sync files and backups are locked with your family passphrase (scrypt + XChaCha20-Poly1305).',
+  },
+  { icon: 'cloud-off-outline', title: 'Nothing uploaded', body: 'No servers, accounts, ads or analytics. The app never uploads anything by itself.' },
+];
 
 export default function SecurityScreen() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const lockOn = useQuery((s) => s.getDevice(DEVICE.lockEnabled) === '1');
   const hide = useQuery((s) => s.getDevice(DEVICE.hideAmounts) === '1');
   const reminders = useQuery((s) => s.getDevice(DEVICE.remindersEnabled) !== '0');
@@ -32,49 +43,61 @@ export default function SecurityScreen() {
     await rescheduleReminders(store);
   }
 
-  return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
-      <Stack.Screen options={{ title: 'Security & privacy' }} />
-      <Card padded={false}>
-        <List.Item
-          title="App lock"
-          description="Fingerprint, face or phone PIN when opening the app"
-          left={(p) => <List.Icon {...p} icon="fingerprint" />}
-          right={() => <Switch value={lockOn} disabled={!lockAvailable} onValueChange={toggleLock} />}
-        />
-        {lockAvailable === false ? (
-          <HelperText type="info" style={{ paddingHorizontal: 16 }}>
-            {Platform.OS === 'web' ? 'Not available in the web preview.' : 'Set up a screen lock in Android settings first.'}
-          </HelperText>
-        ) : null}
-        <List.Item
-          title="Hide amounts"
-          description="Show ₹ •••• instead of numbers (also the eye icon on Home)"
-          left={(p) => <List.Icon {...p} icon="eye-off-outline" />}
-          right={() => <Switch value={hide} onValueChange={(v) => store.setDevice(DEVICE.hideAmounts, v ? '1' : '0')} />}
-        />
-        <List.Item
-          title="Bill & SIP reminders"
-          description="Local notifications before recurring items are due"
-          left={(p) => <List.Icon {...p} icon="calendar-sync-outline" />}
-          right={() => <Switch value={reminders} onValueChange={toggleReminders} />}
-        />
-      </Card>
+  const lockHint =
+    lockAvailable === false
+      ? Platform.OS === 'web'
+        ? 'Not available in the web preview'
+        : 'Set up a screen lock in Android settings first'
+      : 'Fingerprint, face or phone PIN when opening the app';
 
-      <Card style={{ gap: 8 }}>
-        <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-          How your data is protected
+  return (
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }}>
+      <Stack.Screen options={{ title: 'Security & privacy' }} />
+
+      <ListGroup title="On this phone">
+        <ListRow
+          icon="fingerprint"
+          title="App lock"
+          description={lockHint}
+          right={<Toggle value={lockOn} disabled={!lockAvailable} onValueChange={toggleLock} accessibilityLabel="App lock" />}
+        />
+        <ListRow
+          icon="eye-off-outline"
+          title="Hide amounts"
+          description="Show ₹ •••• instead of numbers (also the eye on Home)"
+          right={<Toggle value={hide} onValueChange={(v) => store.setDevice(DEVICE.hideAmounts, v ? '1' : '0')} accessibilityLabel="Hide amounts" />}
+        />
+        <ListRow
+          icon="bell-ring-outline"
+          title="Bill & SIP reminders"
+          description="Notifications before bills, premiums and maturities"
+          right={<Toggle value={reminders} onValueChange={toggleReminders} accessibilityLabel="Bill and SIP reminders" />}
+        />
+      </ListGroup>
+
+      <View style={{ gap: space.md }}>
+        <Text style={[type.overline, styles.groupTitle, { color: p.inkMuted }]} accessibilityRole="header">
+          HOW YOUR DATA IS PROTECTED
         </Text>
-        <Text variant="bodyMedium" style={muted(theme)}>
-          • The database on this phone is encrypted (SQLCipher, 256-bit key held in the Android Keystore).{'\n'}• Sync files and backups
-          are encrypted with a key derived from your family passphrase (scrypt + XChaCha20-Poly1305).{'\n'}• The app has no servers,
-          accounts, ads or analytics. It never uploads anything by itself.
-        </Text>
-      </Card>
+        <View style={[styles.card, { backgroundColor: p.surface, borderColor: p.hairline }]}>
+          {PROTECTIONS.map((x) => (
+            <View key={x.icon} style={styles.protect}>
+              <IconTile icon={x.icon} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[type.titleSm, { color: p.ink, fontSize: 15 }]}>{x.title}</Text>
+                <Text style={[type.bodySm, { color: p.inkMuted }]}>{x.body}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  groupTitle: { marginLeft: 4 },
+  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: layout.cardPadding, gap: space.xl },
+  protect: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
 });

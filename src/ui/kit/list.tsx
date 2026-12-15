@@ -116,6 +116,19 @@ export function ListRow({
   );
 }
 
+/** The brand icon tile: lime in light mode, a lime wash in dark. `tone` swaps in a status color. */
+export function IconTile({ icon, size = 40, tone }: { icon: string; size?: number; tone?: 'warning' | 'danger' | 'positive' }) {
+  const p = useTokens();
+  const color = tone ? p[tone] : undefined;
+  const bg = color ? alpha(color, p.mode === 'dark' ? 0.16 : 0.14) : p.mode === 'dark' ? alpha(p.lime, 0.14) : p.lime;
+  const fg = color ?? (p.mode === 'dark' ? p.lime : p.onLime);
+  return (
+    <View style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={Math.round(size * 0.5)} color={fg} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   title: { marginBottom: space.sm, marginLeft: space.xs },
   group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeOutDown, ReduceMotion, SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -74,6 +74,28 @@ export function Toast({
       </View>
     </Animated.View>
   );
+}
+
+/**
+ * A note for a pushed screen (no tab bar below it): `show(message)` raises it, `toast` is the
+ * element to render last in the screen.
+ */
+export function useToast(opts: { duration?: number; icon?: string } = {}) {
+  const [note, setNote] = useState<{ message: string; action?: { label: string; onPress: () => void } } | null>(null);
+  const dismiss = useCallback(() => setNote(null), []);
+  const show = useCallback((message: string, action?: { label: string; onPress: () => void }) => setNote({ message, action }), []);
+  const toast = (
+    <Toast
+      visible={!!note}
+      message={note?.message ?? ''}
+      action={note?.action}
+      icon={opts.icon}
+      duration={opts.duration ?? 5000}
+      onDismiss={dismiss}
+      aboveTabBar={false}
+    />
+  );
+  return { show, toast };
 }
 
 const styles = StyleSheet.create({
