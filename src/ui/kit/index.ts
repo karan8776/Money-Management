@@ -1,9 +1,9 @@
 export { AmountPad, AnimatedAmount, HiddenAware, keypadText, useShake } from './amount';
 export { Badge, Button, IconButton, wash, type ButtonMode } from './button';
 export { Callout, type CalloutTone } from './callout';
-export { Checkbox, RadioMark, RadioRow } from './checkbox';
+export { Checkbox, CheckRow, RadioMark, RadioRow } from './checkbox';
 export { Chip } from './chip';
-export { Field, Hint, SearchField, Section } from './field';
+export { Choices, Field, Hint, SearchField, Section, ToggleRow } from './field';
 export { HeroCard, Overline, StatGroup, StatTile } from './hero';
 export { IconTile, ListGroup, ListRow } from './list';
 export { Pressable, type Feedback, type PressProps } from './pressable';

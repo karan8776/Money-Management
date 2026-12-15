@@ -1,7 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, HelperText, Switch, Text, TextInput, useTheme } from 'react-native-paper';
 
 import type { AccountType, AssetClass, InvestKind, LoanKind } from '@/db/schema';
 import { defaultAssetClass } from '@/domain/allocation';
@@ -14,16 +13,18 @@ import { accountById } from '@/repos/reports';
 import { listMembers } from '@/repos/setup';
 import { ACCOUNT_TYPES, ASSET_CLASSES, CARD_TYPICAL_PCT, INVEST_KINDS, investKindInfo, LOAN_KINDS, loanKindInfo } from '@/seed/defaults';
 import { bpToInput, inputToBp } from '@/ui/format';
-import { muted } from '@/ui/components';
 import { useStore } from '@/ui/data';
+import { Button, Chip, Choices, Field, Hint, Section, ToggleRow } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
+import { useTokens } from '@/ui/theme';
+import { layout, space } from '@/ui/tokens';
 
 /** Investments that may or may not count towards 80C (ELSS vs other funds, tax-saver vs ordinary FDs). */
 const TAX_SAVER_KINDS: InvestKind[] = ['mutual_fund', 'fd', 'other'];
 
 export default function EditAccount() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const params = useLocalSearchParams<{ id?: string; type?: AccountType }>();
   const existing = params.id ? accountById(store, params.id) : undefined;
   const members = listMembers(store);
@@ -95,33 +96,34 @@ export default function EditAccount() {
     }
   }
 
+  const title = existing ? (invest ? 'Edit investment' : 'Edit account') : invest ? 'New investment' : 'New account';
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: existing ? (invest ? 'Edit investment' : 'Edit account') : invest ? 'New investment' : 'New account' }} />
-      <TextInput mode="outlined" label="Name" placeholder={invest ? 'e.g. Nifty 50 index fund, SBI FD' : 'e.g. HDFC Savings, SBI Card'} value={name} onChangeText={setName} />
-      <Text variant="labelLarge">Type</Text>
-      <View style={styles.chips}>
-        {ACCOUNT_TYPES.map((t) => (
-          <Chip key={t.type} icon={t.icon} selected={type === t.type} onPress={() => setType(t.type)}>
-            {t.label}
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
+      <Stack.Screen options={{ title }} />
+      <Section>
+        <Field label="Name" placeholder={invest ? 'e.g. Nifty 50 index fund, SBI FD' : 'e.g. HDFC Savings, SBI Card'} value={name} onChangeText={setName} />
+        <Choices label="Type">
+          {ACCOUNT_TYPES.map((t) => (
+            <Chip key={t.type} icon={t.icon} selected={type === t.type} onPress={() => setType(t.type)}>
+              {t.label}
+            </Chip>
+          ))}
+        </Choices>
+        <Choices label="Belongs to">
+          <Chip icon="account-multiple-outline" selected={ownerId === null} onPress={() => setOwnerId(null)}>
+            Joint
           </Chip>
-        ))}
-      </View>
-      <Text variant="labelLarge">Belongs to</Text>
-      <View style={styles.chips}>
-        <Chip selected={ownerId === null} onPress={() => setOwnerId(null)}>
-          Joint
-        </Chip>
-        {members.map((m) => (
-          <Chip key={m.id} selected={ownerId === m.id} onPress={() => setOwnerId(m.id)}>
-            {`${m.emoji} ${m.name}`}
-          </Chip>
-        ))}
-      </View>
+          {members.map((m) => (
+            <Chip key={m.id} emoji={m.emoji} selected={ownerId === m.id} onPress={() => setOwnerId(m.id)}>
+              {m.name}
+            </Chip>
+          ))}
+        </Choices>
+      </Section>
+
       {invest ? (
-        <>
-          <Text variant="labelLarge">What is it?</Text>
-          <View style={styles.chips}>
+        <Section title="Investment">
+          <Choices label="What is it?">
             {INVEST_KINDS.map((k) => (
               <Chip
                 key={k.kind}
@@ -135,127 +137,108 @@ export default function EditAccount() {
                 {k.label}
               </Chip>
             ))}
-          </View>
-          {TAX_SAVER_KINDS.includes(investKind) ? (
-            <View style={[styles.row, { gap: 12 }]}>
-              <View style={{ flex: 1 }}>
-                <Text variant="bodyLarge">Tax saver (80C)</Text>
-                <Text variant="bodySmall" style={muted(theme)}>
-                  An ELSS fund, a 5-year tax-saver FD, NSC or Sukanya Samriddhi. Money put in counts in the Tax helper.
-                </Text>
-              </View>
-              <Switch value={taxSaver} onValueChange={setTaxSaver} />
-            </View>
-          ) : investKind === 'ppf' || investKind === 'epf' || investKind === 'nps' ? (
-            <Text variant="bodySmall" style={muted(theme)}>
-              {investKind === 'nps' ? 'Counts for NPS deductions (80CCD) in the Tax helper.' : 'Counts towards 80C in the Tax helper.'}
-            </Text>
-          ) : null}
-          <Text variant="labelLarge">Asset class</Text>
-          <View style={styles.chips}>
+          </Choices>
+          <Choices label="Asset class">
             {ASSET_CLASSES.map((c) => (
               <Chip key={c.cls} selected={assetClass === c.cls} onPress={() => setAssetClass(c.cls)}>
                 {c.label}
               </Chip>
             ))}
-          </View>
-        </>
+          </Choices>
+          {TAX_SAVER_KINDS.includes(investKind) ? (
+            <ToggleRow
+              title="Tax saver (80C)"
+              description="An ELSS fund, a 5-year tax-saver FD, NSC or Sukanya Samriddhi. Money put in counts in the Tax helper."
+              value={taxSaver}
+              onValueChange={setTaxSaver}
+            />
+          ) : investKind === 'ppf' || investKind === 'epf' || investKind === 'nps' ? (
+            <Hint>{investKind === 'nps' ? 'Counts for NPS deductions (80CCD) in the Tax helper.' : 'Counts towards 80C in the Tax helper.'}</Hint>
+          ) : null}
+        </Section>
       ) : null}
+
       {loan ? (
-        <>
-          <Text variant="labelLarge">What kind of loan?</Text>
-          <View style={styles.chips}>
+        <Section title="Loan">
+          <Choices label="What kind of loan?">
             {LOAN_KINDS.map((k) => (
               <Chip key={k.kind} icon={k.icon} selected={loanKind === k.kind} onPress={() => setLoanKind(k.kind)}>
                 {k.label}
               </Chip>
             ))}
-          </View>
-        </>
+          </Choices>
+        </Section>
       ) : null}
-      <TextInput
-        mode="outlined"
-        label={loan ? (existing ? 'Amount owed when tracking began (₹)' : 'Amount owed today (₹)') : owes ? 'Amount owed at start (₹)' : invest ? 'Amount invested so far (₹)' : 'Starting balance (₹)'}
-        keyboardType="decimal-pad"
-        value={balance}
-        onChangeText={setBalance}
-      />
-      <HelperText type="info" style={{ paddingHorizontal: 0 }}>
-        {invest
-          ? 'What you put in before tracking here. Record new SIPs and top-ups as transfers into this account.'
-          : loan
-            ? 'The principal outstanding, from the lender’s app or statement. EMIs recorded on the loan’s page reduce it by their principal.'
-            : 'The balance on the day you started tracking. Transactions are added on top.'}
-      </HelperText>
-      {owes ? (
-        <>
-          <View style={[styles.row, { gap: 8 }]}>
-            <TextInput
-              mode="outlined"
-              label="Interest (% a year)"
-              placeholder={loan ? `e.g. ${loanKindInfo(loanKind).typicalPct}` : `e.g. ${CARD_TYPICAL_PCT}`}
-              keyboardType="decimal-pad"
-              value={rate}
-              onChangeText={setRate}
-              style={{ flex: 1 }}
-            />
-            <TextInput
-              mode="outlined"
-              label={loan ? 'EMI (₹ a month)' : 'You pay (₹ a month)'}
-              keyboardType="decimal-pad"
-              value={emi}
-              onChangeText={setEmi}
-              style={{ flex: 1 }}
-            />
-          </View>
-          {loan ? (
-            <TextInput mode="outlined" label="Amount borrowed (₹, optional)" keyboardType="decimal-pad" value={loanAmount} onChangeText={setLoanAmount} />
-          ) : null}
-          <HelperText type="info" style={{ paddingHorizontal: 0 }}>
-            {loan
-              ? 'Used by the debt planner for the payoff date, interest left and prepayment savings.'
-              : `Leave the interest empty if you pay the full bill every month: then the card costs nothing. If you carry a balance, cards charge about ${CARD_TYPICAL_PCT}% a year (3.5% a month).`}
-          </HelperText>
-        </>
-      ) : null}
-      {invest ? (
-        <>
-          <TextInput
-            mode="outlined"
-            label={existing ? 'Value today (₹, optional)' : 'Current value (₹, optional)'}
+
+      <Section title={invest ? 'Value' : owes ? 'What you owe' : 'Balance'}>
+        <View style={{ gap: space.xs }}>
+          <Field
+            label={
+              loan
+                ? existing
+                  ? 'Amount owed when tracking began (₹)'
+                  : 'Amount owed today (₹)'
+                : owes
+                  ? 'Amount owed at start (₹)'
+                  : invest
+                    ? 'Amount invested so far (₹)'
+                    : 'Starting balance (₹)'
+            }
             keyboardType="decimal-pad"
-            value={currentValue}
-            onChangeText={setCurrentValue}
+            value={balance}
+            onChangeText={setBalance}
           />
-          <View style={[styles.row, { gap: 8 }]}>
-            <TextInput
-              mode="outlined"
-              label="Invested since"
-              placeholder="YYYY-MM-DD"
-              value={startDate}
-              onChangeText={setStartDate}
-              style={{ flex: 1 }}
-            />
-            {kindInfo.hasMaturity ? (
-              <TextInput
-                mode="outlined"
-                label="Matures on"
-                placeholder="YYYY-MM-DD"
-                value={maturityDate}
-                onChangeText={setMaturityDate}
+          <Hint>
+            {invest
+              ? 'What you put in before tracking here. Record new SIPs and top-ups as transfers into this account.'
+              : loan
+                ? 'The principal outstanding, from the lender’s app or statement. EMIs recorded on the loan’s page reduce it by their principal.'
+                : 'The balance on the day you started tracking. Transactions are added on top.'}
+          </Hint>
+        </View>
+        {owes ? (
+          <>
+            <View style={styles.pair}>
+              <Field
+                label="Interest (% a year)"
+                placeholder={loan ? `e.g. ${loanKindInfo(loanKind).typicalPct}` : `e.g. ${CARD_TYPICAL_PCT}`}
+                keyboardType="decimal-pad"
+                value={rate}
+                onChangeText={setRate}
                 style={{ flex: 1 }}
               />
-            ) : null}
-          </View>
-          {kindInfo.hasRate ? (
-            <TextInput mode="outlined" label="Interest rate (% a year)" keyboardType="decimal-pad" value={rate} onChangeText={setRate} />
-          ) : null}
-        </>
-      ) : null}
+              <Field label={loan ? 'EMI (₹ a month)' : 'You pay (₹ a month)'} keyboardType="decimal-pad" value={emi} onChangeText={setEmi} style={{ flex: 1 }} />
+            </View>
+            {loan ? <Field label="Amount borrowed (₹, optional)" keyboardType="decimal-pad" value={loanAmount} onChangeText={setLoanAmount} /> : null}
+            <Hint>
+              {loan
+                ? 'Used by the debt planner for the payoff date, interest left and prepayment savings.'
+                : `Leave the interest empty if you pay the full bill every month: then the card costs nothing. If you carry a balance, cards charge about ${CARD_TYPICAL_PCT}% a year (3.5% a month).`}
+            </Hint>
+          </>
+        ) : null}
+        {invest ? (
+          <>
+            <Field
+              label={existing ? 'Value today (₹, optional)' : 'Current value (₹, optional)'}
+              keyboardType="decimal-pad"
+              value={currentValue}
+              onChangeText={setCurrentValue}
+            />
+            <View style={styles.pair}>
+              <Field label="Invested since" placeholder="YYYY-MM-DD" value={startDate} onChangeText={setStartDate} style={{ flex: 1 }} />
+              {kindInfo.hasMaturity ? (
+                <Field label="Matures on" placeholder="YYYY-MM-DD" value={maturityDate} onChangeText={setMaturityDate} style={{ flex: 1 }} />
+              ) : null}
+            </View>
+            {kindInfo.hasRate ? <Field label="Interest rate (% a year)" keyboardType="decimal-pad" value={rate} onChangeText={setRate} /> : null}
+          </>
+        ) : null}
+      </Section>
+
       {!owes && goals.length ? (
-        <>
-          <Text variant="labelLarge">Counts towards a goal</Text>
-          <View style={styles.chips}>
+        <Section title="Counts towards a goal">
+          <Choices>
             <Chip selected={goalId === null} onPress={() => setGoalId(null)}>
               None
             </Chip>
@@ -264,41 +247,50 @@ export default function EditAccount() {
                 {g.name}
               </Chip>
             ))}
-          </View>
-        </>
+          </Choices>
+        </Section>
       ) : null}
-      <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <View style={{ flex: 1 }}>
-          <Text variant="bodyLarge">Private to this phone</Text>
-          <Text variant="bodySmall" style={muted(theme)}>
-            {existing && !existing.isPrivate
-              ? 'Already shared with your partner, so it cannot be made private.'
-              : 'Not sent to your partner. You can share it later.'}
-          </Text>
-        </View>
-        <Switch value={isPrivate} onValueChange={setIsPrivate} disabled={!!existing && !existing.isPrivate} />
-      </View>
-      {error ? <HelperText type="error">{error}</HelperText> : null}
-      <Button mode="contained" onPress={save} contentStyle={{ paddingVertical: 6 }} style={{ marginTop: 8 }}>
-        Save
-      </Button>
-      {existing ? (
-        <Button
-          textColor={theme.colors.error}
-          onPress={() => {
-            archiveAccount(store, existing.id, !existing.archived);
-            goBack();
-          }}
-        >
-          {existing.archived ? 'Unarchive' : 'Archive (hide, keep history)'}
+
+      <Section>
+        <ToggleRow
+          title="Private to this phone"
+          description={
+            existing && !existing.isPrivate ? 'Already shared with your partner, so it cannot be made private.' : 'Not sent to your partner. You can share it later.'
+          }
+          value={isPrivate}
+          onValueChange={setIsPrivate}
+          disabled={!!existing && !existing.isPrivate}
+        />
+      </Section>
+
+      <View style={styles.actions}>
+        <Hint error>{error}</Hint>
+        <Button mode="contained" icon="check" onPress={save} style={styles.stretch}>
+          Save
         </Button>
-      ) : null}
+        {existing ? (
+          <Button
+            mode="text"
+            danger={!existing.archived}
+            icon={existing.archived ? 'archive-arrow-up-outline' : 'archive-outline'}
+            onPress={() => {
+              archiveAccount(store, existing.id, !existing.archived);
+              goBack();
+            }}
+            style={styles.center}
+          >
+            {existing.archived ? 'Unarchive' : 'Archive (hide, keep history)'}
+          </Button>
+        ) : null}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  screen: { padding: layout.screenMargin, gap: space.xxl, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  pair: { flexDirection: 'row', gap: space.sm },
+  actions: { gap: space.md },
+  stretch: { alignSelf: 'stretch' },
+  center: { alignSelf: 'center' },
 });

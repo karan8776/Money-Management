@@ -6,6 +6,7 @@ import { Icon } from '../components';
 import { useTokens } from '../theme';
 import { radius, space, type } from '../tokens';
 import { IconButton } from './button';
+import { Toggle } from './toggle';
 
 type FieldProps = Omit<ComponentProps<typeof TextInput>, 'mode' | 'theme'>;
 
@@ -70,6 +71,43 @@ export function Section({
   );
 }
 
+/** A labelled row of choice chips (or anything else that wraps). */
+export function Choices({ label, children, style }: { label?: string; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const p = useTokens();
+  return (
+    <View style={[{ gap: space.sm }, style]}>
+      {label ? <Text style={[type.label, { color: p.inkMuted }]}>{label}</Text> : null}
+      <View style={styles.wrap}>{children}</View>
+    </View>
+  );
+}
+
+/** A setting inside a card: title, description and a toggle on the right. */
+export function ToggleRow({
+  title,
+  description,
+  value,
+  onValueChange,
+  disabled,
+}: {
+  title: string;
+  description?: string;
+  value: boolean;
+  onValueChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  const p = useTokens();
+  return (
+    <View style={styles.toggleRow}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[type.titleSm, { color: p.ink, fontSize: 15 }]}>{title}</Text>
+        {description ? <Text style={[type.bodySm, { color: p.inkMuted }]}>{description}</Text> : null}
+      </View>
+      <Toggle value={value} onValueChange={onValueChange} disabled={disabled} accessibilityLabel={title} />
+    </View>
+  );
+}
+
 /** A pill search box with a clear button. */
 export function SearchField({
   value,
@@ -117,6 +155,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   searchInput: { flex: 1, height: '100%', paddingVertical: 0, outlineStyle: 'none' } as object,
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   hint: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: space.xs },
   title: { marginBottom: space.sm, marginLeft: space.xs },
   card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },

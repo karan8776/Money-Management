@@ -15,7 +15,10 @@ function useCheckColors(on: boolean) {
   return { box: on ? fill : 'transparent', border: on ? fill : p.outline, tick: p.mode === 'dark' ? p.onLime : '#FFFFFF' };
 }
 
-/** A square tick box. `status` follows Paper's Checkbox so swapping is easy. */
+/**
+ * A square tick box. `status` follows Paper's Checkbox so swapping is easy. Without `onPress` it is
+ * only the mark, for a row that handles the press itself (so buttons don't nest).
+ */
 export function Checkbox({
   status,
   onPress,
@@ -29,6 +32,12 @@ export function Checkbox({
 }) {
   const on = status !== 'unchecked';
   const c = useCheckColors(on);
+  const mark = on ? (
+    <Animated.View entering={ZoomIn.duration(140)}>
+      <Icon name={status === 'indeterminate' ? 'minus' : 'check-bold'} size={15} color={c.tick} />
+    </Animated.View>
+  ) : null;
+  if (!onPress) return <View style={[styles.box, { backgroundColor: c.box, borderColor: c.border }]}>{mark}</View>;
   return (
     <Pressable
       onPress={onPress}
@@ -41,11 +50,49 @@ export function Checkbox({
       accessibilityState={{ checked: status === 'indeterminate' ? 'mixed' : on, disabled: !!disabled }}
       style={[styles.box, { backgroundColor: c.box, borderColor: c.border }]}
     >
-      {on ? (
-        <Animated.View entering={ZoomIn.duration(140)}>
-          <Icon name={status === 'indeterminate' ? 'minus' : 'check-bold'} size={15} color={c.tick} />
-        </Animated.View>
-      ) : null}
+      {mark}
+    </Pressable>
+  );
+}
+
+/** A whole row that ticks: box, label, optional description and trailing content. */
+export function CheckRow({
+  label,
+  description,
+  checked,
+  onPress,
+  disabled,
+  right,
+  style,
+}: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  right?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const p = useTokens();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      feedback="select"
+      scaleTo={0.985}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked, disabled: !!disabled }}
+      accessibilityLabel={[label, description].filter(Boolean).join('. ')}
+      style={[styles.row, style]}
+    >
+      <Checkbox status={checked ? 'checked' : 'unchecked'} />
+      <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+        <Text style={[type.titleSm, { color: p.ink, fontSize: 15 }]} numberOfLines={2}>
+          {label}
+        </Text>
+        {description ? <Text style={[type.bodySm, { color: p.inkMuted }]}>{description}</Text> : null}
+      </View>
+      {right}
     </Pressable>
   );
 }

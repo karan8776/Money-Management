@@ -1,7 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, HelperText, SegmentedButtons, Switch, Text, TextInput, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Frequency, TxKind } from '@/db/schema';
 import { addDays, addMonths, formatDate, today } from '@/domain/dates';
@@ -9,9 +8,11 @@ import { paiseToInput, parseRupeesToPaise } from '@/domain/money';
 import { postDueRecurring, deleteRecurring, listRecurring, saveRecurring } from '@/repos/recurring';
 import { DEVICE, listAccounts, listCategories, listMembers } from '@/repos/setup';
 import { rescheduleReminders } from '@/platform/reminders';
-import { muted } from '@/ui/components';
 import { useStore } from '@/ui/data';
+import { Button, Callout, Chip, Choices, Field, Hint, IconButton, Section, SegmentedControl, ToggleRow } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
+import { useTokens } from '@/ui/theme';
+import { layout, radius, space, type } from '@/ui/tokens';
 
 const TEMPLATES: { name: string; kind: TxKind; category: string; day?: number }[] = [
   { name: 'Rent', kind: 'expense', category: 'cat-rent', day: 5 },
@@ -26,7 +27,7 @@ const TEMPLATES: { name: string; kind: TxKind; category: string; day?: number }[
 
 export default function EditRecurring() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   // `name` and `categoryId` prefill a new rule (e.g. from the cash-flow forecast's "add rent as a bill").
   const { id, loanId, ...prefill } = useLocalSearchParams<{ id?: string; loanId?: string; name?: string; categoryId?: string }>();
   const existing = id ? listRecurring(store).find((r) => r.id === id) : undefined;
@@ -100,169 +101,153 @@ export default function EditRecurring() {
     }
   }
 
+  const toLoan = accounts.find((a) => a.id === toAccountId);
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: existing ? 'Edit recurring item' : 'New recurring item' }} />
       {!existing ? (
-        <>
-          <Text variant="labelLarge">Quick start</Text>
-          <View style={styles.chips}>
-            {TEMPLATES.map((tpl) => (
-              <Chip key={tpl.name} compact onPress={() => applyTemplate(tpl)}>
-                {tpl.name}
-              </Chip>
-            ))}
-          </View>
-        </>
+        <Choices label="Quick start">
+          {TEMPLATES.map((tpl) => (
+            <Chip key={tpl.name} compact icon="plus" selected={name === tpl.name} onPress={() => applyTemplate(tpl)}>
+              {tpl.name}
+            </Chip>
+          ))}
+        </Choices>
       ) : null}
-      <SegmentedButtons
-        value={kind}
-        onValueChange={(v) => setKind(v as TxKind)}
-        buttons={[
-          { value: 'expense', label: 'Expense' },
-          { value: 'income', label: 'Income' },
-          { value: 'transfer', label: 'Transfer' },
-        ]}
-      />
-      <TextInput mode="outlined" label="Name" placeholder="Rent, SIP – Index fund, Netflix…" value={name} onChangeText={setName} />
-      <TextInput mode="outlined" label="Amount (₹)" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
 
-      {kind !== 'transfer' ? (
-        <>
-          <Text variant="labelLarge">Category</Text>
-          <View style={styles.chips}>
+      <Section>
+        <SegmentedControl
+          value={kind}
+          onValueChange={setKind}
+          buttons={[
+            { value: 'expense', label: 'Expense' },
+            { value: 'income', label: 'Income' },
+            { value: 'transfer', label: 'Transfer' },
+          ]}
+        />
+        <Field label="Name" placeholder="Rent, SIP – Index fund, Netflix…" value={name} onChangeText={setName} />
+        <Field label="Amount (₹)" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
+      </Section>
+
+      <Section title={kind === 'transfer' ? 'Money moves' : 'Where it goes'}>
+        {kind !== 'transfer' ? (
+          <Choices label="Category">
             {cats.map((c) => (
               <Chip key={c.id} compact selected={categoryId === c.id} onPress={() => setCategoryId(c.id)}>
                 {c.name}
               </Chip>
             ))}
-          </View>
-        </>
-      ) : null}
-
-      <Text variant="labelLarge">{kind === 'transfer' ? 'From account' : 'Account'}</Text>
-      <View style={styles.chips}>
-        {accounts.map((a) => (
-          <Chip key={a.id} compact selected={accountId === a.id} onPress={() => setAccountId(a.id)}>
-            {a.name}
-          </Chip>
-        ))}
-      </View>
-      {kind === 'transfer' ? (
-        <>
-          <Text variant="labelLarge">To account</Text>
-          <View style={styles.chips}>
-            {accounts
-              .filter((a) => a.id !== accountId)
-              .map((a) => (
-                <Chip key={a.id} compact selected={toAccountId === a.id} onPress={() => setToAccountId(a.id)}>
-                  {a.name}
-                </Chip>
-              ))}
-          </View>
-          {accounts.find((a) => a.id === toAccountId)?.type === 'loan' ? (
-            <Text variant="bodySmall" style={muted(theme)}>
-              {accounts.find((a) => a.id === toAccountId)?.rateBp
-                ? 'Each EMI is split into interest (an “EMI & loans” expense) and principal, which lowers what you owe.'
-                : 'Add the loan’s interest rate (Accounts → the loan → Edit) so each EMI is split into interest and principal.'}
-            </Text>
-          ) : null}
-        </>
-      ) : categoryId === 'cat-emi' && accounts.some((a) => a.type === 'loan') ? (
-        <Text variant="bodySmall" style={muted(theme)}>
-          Paying a loan you track here? Choose Transfer and the loan as “To account”, so the debt planner sees what you owe go down.
-        </Text>
-      ) : null}
-
-      {members.length > 1 ? (
-        <>
-          <Text variant="labelLarge">Who pays / receives</Text>
-          <View style={styles.chips}>
+          </Choices>
+        ) : null}
+        <Choices label={kind === 'transfer' ? 'From account' : 'Account'}>
+          {accounts.map((a) => (
+            <Chip key={a.id} compact selected={accountId === a.id} onPress={() => setAccountId(a.id)}>
+              {a.name}
+            </Chip>
+          ))}
+        </Choices>
+        {kind === 'transfer' ? (
+          <>
+            <Choices label="To account">
+              {accounts
+                .filter((a) => a.id !== accountId)
+                .map((a) => (
+                  <Chip key={a.id} compact selected={toAccountId === a.id} onPress={() => setToAccountId(a.id)}>
+                    {a.name}
+                  </Chip>
+                ))}
+            </Choices>
+            {toLoan?.type === 'loan' ? (
+              <Hint>
+                {toLoan.rateBp
+                  ? 'Each EMI is split into interest (an “EMI & loans” expense) and principal, which lowers what you owe.'
+                  : 'Add the loan’s interest rate (Accounts → the loan → Edit) so each EMI is split into interest and principal.'}
+              </Hint>
+            ) : null}
+          </>
+        ) : categoryId === 'cat-emi' && accounts.some((a) => a.type === 'loan') ? (
+          <Callout
+            icon="bank-outline"
+            title="Paying a loan you track here?"
+            body="Choose Transfer and the loan as “To account”, so the debt planner sees what you owe go down."
+          />
+        ) : null}
+        {members.length > 1 ? (
+          <Choices label="Who pays / receives">
             {members.map((m) => (
-              <Chip key={m.id} compact selected={memberId === m.id} onPress={() => setMemberId(m.id)}>
-                {`${m.emoji} ${m.name}`}
+              <Chip key={m.id} compact emoji={m.emoji} selected={memberId === m.id} onPress={() => setMemberId(m.id)}>
+                {m.name}
               </Chip>
             ))}
+          </Choices>
+        ) : null}
+      </Section>
+
+      <Section title="Schedule">
+        <SegmentedControl
+          value={frequency}
+          onValueChange={setFrequency}
+          buttons={[
+            { value: 'weekly', label: 'Weekly' },
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'yearly', label: 'Yearly' },
+          ]}
+        />
+        <Field dense label="Every how many (e.g. 3 = quarterly for monthly)" keyboardType="number-pad" value={interval} onChangeText={setEvery} />
+        <View style={{ gap: space.sm }}>
+          <Text style={[type.label, { color: p.inkMuted }]}>Next due</Text>
+          <View style={[styles.dateRow, { backgroundColor: p.mode === 'dark' ? p.raised : p.sunken }]}>
+            <IconButton icon="chevron-left" onPress={() => setNextDate((d) => addDays(d, -1))} accessibilityLabel="A day earlier" feedback="select" />
+            <Text style={[type.title, { color: p.ink, flex: 1, textAlign: 'center' }]}>{formatDate(nextDate)}</Text>
+            <IconButton icon="chevron-right" onPress={() => setNextDate((d) => addDays(d, 1))} accessibilityLabel="A day later" feedback="select" />
           </View>
-        </>
-      ) : null}
-
-      <Text variant="labelLarge">Repeats</Text>
-      <SegmentedButtons
-        value={frequency}
-        onValueChange={(v) => setFrequency(v as Frequency)}
-        density="small"
-        buttons={[
-          { value: 'weekly', label: 'Weekly' },
-          { value: 'monthly', label: 'Monthly' },
-          { value: 'yearly', label: 'Yearly' },
-        ]}
-      />
-      <TextInput mode="outlined" dense label="Every how many (e.g. 3 = quarterly for monthly)" keyboardType="number-pad" value={interval} onChangeText={setEvery} />
-
-      <Text variant="labelLarge">Next due date</Text>
-      <View style={[styles.chips, { alignItems: 'center' }]}>
-        <Button compact icon="chevron-left" onPress={() => setNextDate((d) => addDays(d, -1))}>
-          Day
-        </Button>
-        <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-          {formatDate(nextDate)}
-        </Text>
-        <Button compact icon="chevron-right" contentStyle={{ flexDirection: 'row-reverse' }} onPress={() => setNextDate((d) => addDays(d, 1))}>
-          Day
-        </Button>
-        <Button compact onPress={() => setNextDate((d) => addMonths(d, 1))}>
-          +1 month
-        </Button>
-      </View>
-
-      <View style={styles.switchRow}>
-        <View style={{ flex: 1 }}>
-          <Text variant="bodyLarge">Record automatically</Text>
-          <Text variant="bodySmall" style={muted(theme)}>
-            {autoPost ? 'Added on the due date without asking.' : 'Only remind; you tap “Mark paid”.'}
-          </Text>
+          <Button compact mode="text" icon="calendar-arrow-right" onPress={() => setNextDate((d) => addMonths(d, 1))} style={{ alignSelf: 'center' }}>
+            A month later
+          </Button>
         </View>
-        <Switch value={autoPost} onValueChange={setAutoPost} />
-      </View>
-      <Text variant="labelLarge">Remind me</Text>
-      <View style={styles.chips}>
-        {[0, 1, 2, 3, 7].map((d) => (
-          <Chip key={d} compact selected={remindDays === d} onPress={() => setRemindDays(d)}>
-            {d === 0 ? 'On the day' : `${d} day${d > 1 ? 's' : ''} before`}
-          </Chip>
-        ))}
-      </View>
-      {existing ? (
-        <View style={styles.switchRow}>
-          <Text variant="bodyLarge" style={{ flex: 1 }}>
-            Active
-          </Text>
-          <Switch value={active} onValueChange={setActive} />
-        </View>
-      ) : null}
+      </Section>
 
-      {error ? <HelperText type="error">{error}</HelperText> : null}
-      <Button mode="contained" onPress={save} contentStyle={{ paddingVertical: 6 }}>
-        Save
-      </Button>
-      {existing ? (
-        <Button
-          textColor={theme.colors.error}
-          onPress={() => {
-            deleteRecurring(store, existing.id);
-            goBack();
-          }}
-        >
-          Delete (past entries stay)
+      <Section title="Recording & reminders">
+        <ToggleRow
+          title="Record automatically"
+          description={autoPost ? 'Added on the due date without asking.' : 'Only remind; you tap “Mark paid”.'}
+          value={autoPost}
+          onValueChange={setAutoPost}
+        />
+        <Choices label="Remind me">
+          {[0, 1, 2, 3, 7].map((d) => (
+            <Chip key={d} compact selected={remindDays === d} onPress={() => setRemindDays(d)}>
+              {d === 0 ? 'On the day' : `${d} day${d > 1 ? 's' : ''} before`}
+            </Chip>
+          ))}
+        </Choices>
+        {existing ? <ToggleRow title="Active" description={active ? undefined : 'Paused: nothing is recorded or reminded.'} value={active} onValueChange={setActive} /> : null}
+      </Section>
+
+      <View style={{ gap: space.md }}>
+        <Hint error>{error}</Hint>
+        <Button mode="contained" icon="check" onPress={save} style={{ alignSelf: 'stretch' }}>
+          Save
         </Button>
-      ) : null}
+        {existing ? (
+          <Button
+            danger
+            icon="delete-outline"
+            onPress={() => {
+              deleteRecurring(store, existing.id);
+              goBack();
+            }}
+            style={{ alignSelf: 'center' }}
+          >
+            Delete (past entries stay)
+          </Button>
+        ) : null}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  screen: { padding: layout.screenMargin, gap: space.xxl, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.pill, padding: space.xs },
 });

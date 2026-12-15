@@ -1,20 +1,19 @@
 import { router, Stack } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Text, TouchableRipple, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { formatDate, today } from '@/domain/dates';
-import { formatINR } from '@/domain/money';
 import { describeSchedule, monthlyMultiplier } from '@/domain/recurring';
 import { listRecurring, markPaid } from '@/repos/recurring';
 import { listCategories } from '@/repos/setup';
-import { Card, CategoryAvatar, EmptyState, Money, muted, useTone } from '@/ui/components';
-import { useHideAmounts, useQuery, useStore } from '@/ui/data';
+import { EmptyState, Icon, Money } from '@/ui/components';
+import { useQuery, useStore } from '@/ui/data';
+import { Button, HeroCard, ListGroup, ListRow, StatGroup, StatTile } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { alpha, layout, radius, space, type } from '@/ui/tokens';
 
 export default function RecurringList() {
-  const theme = useTheme();
+  const p = useTokens();
   const store = useStore();
-  const t = useTone();
-  const hidden = useHideAmounts();
   const rules = useQuery(listRecurring);
   const cats = useQuery((s) => new Map(listCategories(s).map((c) => [c.id, c])));
   const active = rules.filter((r) => r.active);
@@ -22,75 +21,54 @@ export default function RecurringList() {
   const monthlyIn = active.filter((r) => r.kind === 'income').reduce((s, r) => s + r.amount * monthlyMultiplier(r), 0);
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: 'Recurring & bills' }} />
-      <Card style={{ flexDirection: 'row', gap: 16 }}>
-        <View style={{ flex: 1 }}>
-          <Text variant="labelMedium" style={muted(theme)}>
-            Fixed costs / month
-          </Text>
-          <Text variant="titleLarge" style={{ fontWeight: '800', color: t.expense }}>
-            {hidden ? '₹ ••••' : formatINR(Math.round(monthlyOut), { compact: true })}
-          </Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text variant="labelMedium" style={muted(theme)}>
-            Regular income / month
-          </Text>
-          <Text variant="titleLarge" style={{ fontWeight: '800', color: t.income }}>
-            {hidden ? '₹ ••••' : formatINR(Math.round(monthlyIn), { compact: true })}
-          </Text>
-        </View>
-      </Card>
+      <HeroCard>
+        <StatGroup>
+          <StatTile label="Fixed · month" amount={Math.round(monthlyOut)} kind="expense" caption={`${active.filter((r) => r.kind === 'expense').length} bills & EMIs`} />
+          <StatTile label="Income · month" amount={Math.round(monthlyIn)} kind="income" caption={monthlyIn ? `${Math.round((monthlyOut / monthlyIn) * 100)}% goes to fixed costs` : 'Add your salary'} />
+        </StatGroup>
+      </HeroCard>
 
       {rules.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon="calendar-sync-outline"
-            title="Automate the regular stuff"
-            body="Add rent, EMIs, SIPs, school fees, subscriptions and salary once. The app records them on the due date and reminds you beforehand."
-          />
-        </Card>
+        <EmptyState
+          icon="calendar-sync-outline"
+          title="Automate the regular stuff"
+          body="Add rent, EMIs, SIPs, school fees, subscriptions and salary once. The app records them on the due date and reminds you beforehand."
+        />
       ) : (
-        <Card padded={false}>
-          {rules.map((r, i) => {
+        <ListGroup title={`${active.length} active${rules.length > active.length ? ` · ${rules.length - active.length} paused` : ''}`}>
+          {rules.map((r) => {
             const c = r.categoryId ? cats.get(r.categoryId) : undefined;
             const overdue = !r.autoPost && r.nextDate <= today();
             return (
-              <TouchableRipple
-                key={r.id}
-                onPress={() => router.push({ pathname: '/recurring/edit', params: { id: r.id } })}
-                style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant } : undefined}
-              >
-                <View style={styles.row}>
-                  <CategoryAvatar
-                    icon={r.kind === 'transfer' ? 'swap-horizontal' : c?.icon ?? 'calendar-sync-outline'}
-                    color={r.kind === 'transfer' ? t.transfer : c?.color ?? theme.colors.primary}
-                    size={40}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyLarge" style={{ fontWeight: '600', opacity: r.active ? 1 : 0.5 }}>
-                      {r.name}
+              <View key={r.id}>
+                <ListRow
+                  icon={r.kind === 'transfer' ? 'swap-horizontal' : (c?.icon ?? 'calendar-sync-outline')}
+                  iconColor={r.kind === 'transfer' ? p.transfer : (c?.color ?? (p.mode === 'dark' ? p.lime : p.link))}
+                  title={r.active ? r.name : `${r.name} (paused)`}
+                  description={`${describeSchedule(r)} · next ${formatDate(r.nextDate, false)} · ${r.autoPost ? 'auto' : 'reminder only'}`}
+                  right={<Money value={r.amount} kind={r.kind === 'income' ? 'income' : undefined} style={[type.amount, r.kind === 'income' ? null : { color: p.ink }]} />}
+                  chevron
+                  onPress={() => router.push({ pathname: '/recurring/edit', params: { id: r.id } })}
+                />
+                {overdue ? (
+                  <View style={[styles.due, { backgroundColor: alpha(p.warning, p.mode === 'dark' ? 0.12 : 0.1) }]}>
+                    <Icon name="calendar-alert" size={18} color={p.warning} />
+                    <Text style={[type.bodySm, { color: p.ink, flex: 1 }]}>
+                      Due {r.nextDate === today() ? 'today' : formatDate(r.nextDate, false)}. Paid it?
                     </Text>
-                    <Text variant="bodySmall" style={muted(theme)}>
-                      {describeSchedule(r)} · next {formatDate(r.nextDate, false)}
-                      {r.autoPost ? ' · auto' : ' · reminder only'}
-                      {r.active ? '' : ' · paused'}
-                    </Text>
-                    {overdue ? (
-                      <Button compact mode="contained-tonal" style={{ alignSelf: 'flex-start', marginTop: 6 }} onPress={() => markPaid(store, r, today())}>
-                        Mark paid
-                      </Button>
-                    ) : null}
+                    <Button compact mode="tonal" icon="check" onPress={() => markPaid(store, r, today())}>
+                      Mark paid
+                    </Button>
                   </View>
-                  <Money value={r.amount} kind={r.kind === 'income' ? 'income' : undefined} variant="bodyLarge" style={{ fontWeight: '600' }} />
-                </View>
-              </TouchableRipple>
+                ) : null}
+              </View>
             );
           })}
-        </Card>
+        </ListGroup>
       )}
-      <Button mode="contained" icon="plus" onPress={() => router.push('/recurring/edit')} style={{ marginTop: 4 }}>
+      <Button mode="contained" icon="plus" onPress={() => router.push('/recurring/edit')} style={{ alignSelf: 'stretch' }}>
         Add recurring item
       </Button>
     </ScrollView>
@@ -98,6 +76,6 @@ export default function RecurringList() {
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  due: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.md, marginBottom: space.md, paddingLeft: space.md, paddingRight: space.xs, paddingVertical: space.xs, borderRadius: radius.md },
 });

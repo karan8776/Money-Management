@@ -1,7 +1,6 @@
 import { Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Checkbox, Chip, Dialog, HelperText, Portal, SegmentedButtons, Text, TextInput, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { merchantKey, normalizeText, type CategoryRule, type CatKind, type RuleType, type SuggestionSource } from '@/domain/categorizer';
 import {
@@ -15,8 +14,11 @@ import {
   type FillSuggestion,
 } from '@/repos/categorize';
 import { listCategories } from '@/repos/setup';
-import { Card, CategoryAvatar, EmptyState, muted } from '@/ui/components';
+import { CategoryAvatar, EmptyState } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
+import { Button, CheckRow, Chip, Choices, Field, Hint, ListGroup, ListRow, SegmentedControl, Sheet } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { layout, radius, space, type } from '@/ui/tokens';
 
 const SOURCE: Record<SuggestionSource, string> = {
   rule: 'your rule',
@@ -39,7 +41,7 @@ interface Draft {
 
 export default function CategoryRules() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const rules = useQuery(listRules);
   const fill = useQuery(uncategorizedSuggestions);
   const categories = useQuery((s) => listCategories(s));
@@ -94,78 +96,77 @@ export default function CategoryRules() {
   const kindCats = categories.filter((c) => c.kind === (draft?.kind ?? 'expense'));
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: 'Category rules' }} />
       <ScrollView contentContainerStyle={styles.screen}>
-        <Text variant="bodyMedium" style={muted(theme)}>
-          New transactions get a category from your rules first, then from what you chose for that payee before (recent choices count
-          most), then from payees with similar names, then from well-known Indian merchants. All of it is worked out on this phone.
-        </Text>
+        <View style={[styles.order, { backgroundColor: p.mode === 'dark' ? p.raised : p.sunken }]}>
+          <Text style={[type.label, { color: p.inkMuted }]}>NEW TRANSACTIONS GET A CATEGORY FROM</Text>
+          <View style={styles.steps}>
+            {['Your rules', 'Your past choices', 'Similar payees', 'Known merchants'].map((x, i) => (
+              <View key={x} style={[styles.step, { backgroundColor: i === 0 ? (p.mode === 'dark' ? p.lime : p.ink) : p.surface }]}>
+                <Text style={[type.label, { color: i === 0 ? (p.mode === 'dark' ? p.onLime : p.lime) : p.inkMuted }]}>{i + 1}</Text>
+                <Text style={[type.label, { color: i === 0 ? (p.mode === 'dark' ? p.onLime : '#FFFFFF') : p.ink }]}>{x}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={[type.bodySm, { color: p.inkMuted }]}>Recent choices count most. All of it is worked out on this phone.</Text>
+        </View>
 
-        <Text variant="titleMedium" style={styles.heading}>
-          Missing categories
-        </Text>
-        <Card padded={false}>
+        <ListGroup title="Missing categories">
           {fill.total === 0 ? (
-            <Text variant="bodyMedium" style={[muted(theme), styles.pad]}>
-              {filled ? `Done: ${filled} filled in. Every transaction has a category now.` : 'Every transaction has a category.'}
-            </Text>
+            <ListRow
+              icon="check-circle-outline"
+              title={filled ? `Done: ${filled} filled in` : 'All categorized'}
+              description="Every transaction has a category."
+            />
           ) : (
-            <>
-              <Text variant="bodyMedium" style={styles.pad}>
-                {`${fill.total} ${fill.total === 1 ? 'transaction has' : 'transactions have'} no category. `}
+            <Text style={[type.body, styles.pad, { color: p.ink }]}>
+              {`${fill.total} ${fill.total === 1 ? 'transaction has' : 'transactions have'} no category. `}
+              <Text style={{ color: p.inkMuted }}>
                 {fill.suggestions.length
                   ? 'Tick the suggestions to use; unsure guesses start unticked.'
                   : 'There’s nothing to suggest for them yet: categorize a few by hand and the app learns.'}
               </Text>
-              {fill.suggestions.map((f) => {
+            </Text>
+          )}
+          {fill.total
+            ? fill.suggestions.map((f) => {
                 const c = byId.get(f.categoryId);
                 return (
-                  <Pressable
+                  <CheckRow
                     key={f.key}
+                    checked={isPicked(f)}
                     onPress={() => toggle(f)}
-                    style={[styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-                  >
-                    <Checkbox status={isPicked(f) ? 'checked' : 'unchecked'} onPress={() => toggle(f)} />
-                    <View style={{ flex: 1 }}>
-                      <Text variant="bodyLarge" numberOfLines={1}>
-                        {f.merchant}
-                        {f.ids.length > 1 ? ` ×${f.ids.length}` : ''}
-                        {f.kind === 'income' ? ' (income)' : ''}
-                      </Text>
-                      <Text variant="bodySmall" style={muted(theme)}>
-                        {`${c?.name ?? 'Category'} · from ${SOURCE[f.source]}${f.sure ? '' : ', a guess'}`}
-                      </Text>
-                    </View>
-                    {c ? <CategoryAvatar icon={c.icon} color={c.color} size={32} /> : null}
-                  </Pressable>
+                    label={`${f.merchant}${f.ids.length > 1 ? ` ×${f.ids.length}` : ''}${f.kind === 'income' ? ' (income)' : ''}`}
+                    description={`${c?.name ?? 'Category'} · from ${SOURCE[f.source]}${f.sure ? '' : ', a guess'}`}
+                    right={c ? <CategoryAvatar icon={c.icon} color={c.color} size={32} /> : undefined}
+                    style={styles.checkRow}
+                  />
                 );
-              })}
-              {fill.suggestions.length ? (
-                <View style={styles.pad}>
-                  <Button
-                    mode="contained"
-                    disabled={!pickedCount}
-                    onPress={() => {
-                      setFilled(applyFillSuggestions(store, picked));
-                      setTicked(new Set());
-                      setUnticked(new Set());
-                    }}
-                  >
-                    {pickedCount ? `Fill in ${pickedCount} ${pickedCount === 1 ? 'transaction' : 'transactions'}` : 'Tick a suggestion'}
-                  </Button>
-                </View>
-              ) : null}
-            </>
-          )}
-        </Card>
+              })
+            : null}
+          {fill.total && fill.suggestions.length ? (
+            <View style={styles.pad}>
+              <Button
+                mode="contained"
+                icon="auto-fix"
+                disabled={!pickedCount}
+                style={{ alignSelf: 'stretch' }}
+                onPress={() => {
+                  setFilled(applyFillSuggestions(store, picked));
+                  setTicked(new Set());
+                  setUnticked(new Set());
+                }}
+              >
+                {pickedCount ? `Fill in ${pickedCount} ${pickedCount === 1 ? 'transaction' : 'transactions'}` : 'Tick a suggestion'}
+              </Button>
+            </View>
+          ) : null}
+        </ListGroup>
 
-        <Text variant="titleMedium" style={styles.heading}>
-          Rules
-        </Text>
         {rules.length ? (
-          <Card padded={false}>
-            {rules.map((r, i) => {
+          <ListGroup title={`Rules · ${rules.length}`}>
+            {rules.map((r) => {
               const c = byId.get(r.categoryId);
               const notes = [
                 r.type === 'merchant' ? 'Payee is' : 'Contains',
@@ -175,31 +176,26 @@ export default function CategoryRules() {
                 c ? null : 'category removed',
               ].filter(Boolean);
               return (
-                <Pressable
+                <ListRow
                   key={r.id}
+                  icon={r.type === 'merchant' ? 'storefront-outline' : 'format-quote-open'}
+                  title={r.type === 'keyword' ? `“${r.label}”` : r.label}
+                  description={notes.join(' · ')}
                   onPress={() => open(r)}
-                  style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyLarge" numberOfLines={1}>
-                      {r.type === 'keyword' ? `“${r.label}”` : r.label}
-                    </Text>
-                    <Text variant="bodySmall" style={muted(theme)}>
-                      {notes.join(' · ')}
-                    </Text>
-                  </View>
-                  {c ? (
-                    <View style={styles.cat}>
-                      <Text variant="labelMedium" numberOfLines={1} style={{ maxWidth: 130 }}>
-                        {c.name}
-                      </Text>
-                      <CategoryAvatar icon={c.icon} color={c.color} size={32} />
-                    </View>
-                  ) : null}
-                </Pressable>
+                  right={
+                    c ? (
+                      <View style={styles.cat}>
+                        <Text style={[type.label, { color: p.inkMuted, maxWidth: 120 }]} numberOfLines={1}>
+                          {c.name}
+                        </Text>
+                        <CategoryAvatar icon={c.icon} color={c.color} size={32} />
+                      </View>
+                    ) : undefined
+                  }
+                />
               );
             })}
-          </Card>
+          </ListGroup>
         ) : (
           <EmptyState
             icon="auto-fix"
@@ -207,105 +203,94 @@ export default function CategoryRules() {
             body="Change a suggested category while reviewing an SMS or a bank statement, or tick “Use … from now on” after editing a transaction, and a rule appears here. You can also add one for words like “petrol pump”."
           />
         )}
-        <Button mode="contained-tonal" icon="plus" onPress={() => open()}>
+        <Button mode="tonal" icon="plus" onPress={() => open()} style={{ alignSelf: 'stretch', marginTop: -space.md }}>
           Add a rule
         </Button>
       </ScrollView>
 
-      <Portal>
-        <Dialog visible={!!draft} onDismiss={() => setDraft(null)} style={{ maxWidth: 520, alignSelf: 'center', width: '92%' }}>
-          <Dialog.Title>{draft?.id ? 'Edit rule' : 'New rule'}</Dialog.Title>
-          <Dialog.ScrollArea style={{ maxHeight: 480, paddingHorizontal: 16 }}>
-            <ScrollView contentContainerStyle={{ gap: 12, paddingVertical: 8 }} keyboardShouldPersistTaps="handled">
-              <SegmentedButtons
-                value={draft?.type ?? 'keyword'}
-                onValueChange={(v) => setDraft((d) => d && { ...d, type: v as RuleType })}
-                density="small"
-                buttons={[
-                  { value: 'merchant', label: 'Payee is' },
-                  { value: 'keyword', label: 'Contains words' },
-                ]}
-              />
-              <TextInput
-                mode="outlined"
-                dense
-                label={draft?.type === 'merchant' ? 'Payee (e.g. Swiggy)' : 'Words (e.g. petrol pump)'}
-                value={draft?.text ?? ''}
-                onChangeText={(text) => setDraft((d) => d && { ...d, text })}
-              />
-              <HelperText type="info" style={{ marginTop: -8 }}>
-                {draft?.type === 'merchant'
-                  ? 'Matches this payee however the bank writes it (SWIGGY, Swiggy BLR, swiggy@ybl), but not Swiggy Instamart.'
-                  : 'Matches payees and SMS or statement text with these words, e.g. “Sai Petrol Pump”.'}
-              </HelperText>
-              <SegmentedButtons
-                value={draft?.kind ?? 'expense'}
-                onValueChange={(v) => setDraft((d) => d && { ...d, kind: v as CatKind, categoryId: null })}
-                density="small"
-                buttons={[
-                  { value: 'expense', label: 'Spending' },
-                  { value: 'income', label: 'Income' },
-                ]}
-              />
-              <View style={styles.chips}>
-                {kindCats.map((c) => (
-                  <Chip
-                    key={c.id}
-                    icon={c.icon}
-                    compact
-                    selected={draft?.categoryId === c.id}
-                    onPress={() => setDraft((d) => d && { ...d, categoryId: c.id })}
-                  >
-                    {c.name}
-                  </Chip>
-                ))}
-              </View>
-              {pastMatches.length ? (
-                <Checkbox.Item
-                  label={`Also change ${pastMatches.length} past ${pastMatches.length === 1 ? 'transaction' : 'transactions'} that match`}
-                  status={draft?.applyToPast ? 'checked' : 'unchecked'}
-                  onPress={() => setDraft((d) => d && { ...d, applyToPast: !d.applyToPast })}
-                  position="leading"
-                  labelStyle={{ textAlign: 'left' }}
-                  style={{ paddingHorizontal: 0 }}
-                />
-              ) : null}
-              {draft?.private ? (
-                <Text variant="bodySmall" style={muted(theme)}>
-                  Kept on this phone only: it came from a private account.
-                </Text>
-              ) : null}
-              {error ? <HelperText type="error">{error}</HelperText> : null}
-            </ScrollView>
-          </Dialog.ScrollArea>
-          <Dialog.Actions>
+      <Sheet
+        visible={!!draft}
+        onDismiss={() => setDraft(null)}
+        title={draft?.id ? 'Edit rule' : 'New rule'}
+        footer={
+          <>
             {draft?.id ? (
               <Button
-                textColor={theme.colors.error}
+                danger
+                icon="delete-outline"
                 onPress={() => {
                   deleteRule(store, draft.id!);
                   setDraft(null);
                 }}
+                style={{ marginRight: 'auto' }}
               >
                 Delete
               </Button>
             ) : null}
             <Button onPress={() => setDraft(null)}>Cancel</Button>
-            <Button mode="contained" onPress={save}>
+            <Button mode="contained" icon="check" onPress={save}>
               Save
             </Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+          </>
+        }
+      >
+        <SegmentedControl
+          value={draft?.type ?? 'keyword'}
+          onValueChange={(v) => setDraft((d) => d && { ...d, type: v })}
+          buttons={[
+            { value: 'merchant', label: 'Payee is', icon: 'storefront-outline' },
+            { value: 'keyword', label: 'Contains words', icon: 'format-quote-open' },
+          ]}
+        />
+        <View style={{ gap: space.xs }}>
+          <Field
+            dense
+            label={draft?.type === 'merchant' ? 'Payee (e.g. Swiggy)' : 'Words (e.g. petrol pump)'}
+            value={draft?.text ?? ''}
+            onChangeText={(text) => setDraft((d) => d && { ...d, text })}
+            style={{ backgroundColor: p.raised }}
+          />
+          <Hint>
+            {draft?.type === 'merchant'
+              ? 'Matches this payee however the bank writes it (SWIGGY, Swiggy BLR, swiggy@ybl), but not Swiggy Instamart.'
+              : 'Matches payees and SMS or statement text with these words, e.g. “Sai Petrol Pump”.'}
+          </Hint>
+        </View>
+        <SegmentedControl
+          value={draft?.kind ?? 'expense'}
+          onValueChange={(v) => setDraft((d) => d && { ...d, kind: v, categoryId: null })}
+          buttons={[
+            { value: 'expense', label: 'Spending' },
+            { value: 'income', label: 'Income' },
+          ]}
+        />
+        <Choices label="Category">
+          {kindCats.map((c) => (
+            <Chip key={c.id} icon={c.icon} compact selected={draft?.categoryId === c.id} onPress={() => setDraft((d) => d && { ...d, categoryId: c.id })}>
+              {c.name}
+            </Chip>
+          ))}
+        </Choices>
+        {pastMatches.length ? (
+          <CheckRow
+            label={`Also change ${pastMatches.length} past ${pastMatches.length === 1 ? 'transaction' : 'transactions'} that match`}
+            checked={!!draft?.applyToPast}
+            onPress={() => setDraft((d) => d && { ...d, applyToPast: !d.applyToPast })}
+          />
+        ) : null}
+        {draft?.private ? <Hint>Kept on this phone only: it came from a private account.</Hint> : null}
+        <Hint error>{error}</Hint>
+      </Sheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  heading: { marginTop: 8, fontWeight: '700' },
-  pad: { paddingHorizontal: 16, paddingVertical: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  order: { borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: radius.pill },
+  pad: { paddingHorizontal: 16, paddingVertical: 14 },
+  checkRow: { paddingHorizontal: 16 },
   cat: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });
