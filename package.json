@@ -8,6 +8,7 @@
     "@expo/vector-icons": "^15.0.2",
     "@noble/ciphers": "^2.5.0",
     "@noble/hashes": "^2.5.0",
+    "@shopify/flash-list": "~2.3.2",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
     "expo": "~58.1.3",

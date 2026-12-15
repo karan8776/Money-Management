@@ -61,8 +61,9 @@ export function Toast({
         {action ? (
           <Pressable
             onPress={() => {
-              onDismiss();
+              // The action runs first so an Undo can cancel what dismissing would commit.
               action.onPress();
+              onDismiss();
             }}
             hitSlop={8}
             style={styles.action}
