@@ -101,7 +101,12 @@ export default function EditAccount() {
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title }} />
       <Section>
-        <Field label="Name" placeholder={invest ? 'e.g. Nifty 50 index fund, SBI FD' : 'e.g. HDFC Savings, SBI Card'} value={name} onChangeText={setName} />
+        <Field
+          label="Name"
+          placeholder={invest ? 'e.g. Nifty 50 index fund, SBI FD' : 'e.g. HDFC Savings, SBI Card'}
+          value={name}
+          onChangeText={setName}
+        />
         <Choices label="Type">
           {ACCOUNT_TYPES.map((t) => (
             <Chip key={t.type} icon={t.icon} selected={type === t.type} onPress={() => setType(t.type)}>
@@ -207,7 +212,13 @@ export default function EditAccount() {
                 onChangeText={setRate}
                 style={{ flex: 1 }}
               />
-              <Field label={loan ? 'EMI (₹ a month)' : 'You pay (₹ a month)'} keyboardType="decimal-pad" value={emi} onChangeText={setEmi} style={{ flex: 1 }} />
+              <Field
+                label={loan ? 'EMI (₹ a month)' : 'You pay (₹ a month)'}
+                keyboardType="decimal-pad"
+                value={emi}
+                onChangeText={setEmi}
+                style={{ flex: 1 }}
+              />
             </View>
             {loan ? <Field label="Amount borrowed (₹, optional)" keyboardType="decimal-pad" value={loanAmount} onChangeText={setLoanAmount} /> : null}
             <Hint>
@@ -255,7 +266,9 @@ export default function EditAccount() {
         <ToggleRow
           title="Private to this phone"
           description={
-            existing && !existing.isPrivate ? 'Already shared with your partner, so it cannot be made private.' : 'Not sent to your partner. You can share it later.'
+            existing && !existing.isPrivate
+              ? 'Already shared with your partner, so it cannot be made private.'
+              : 'Not sent to your partner. You can share it later.'
           }
           value={isPrivate}
           onValueChange={setIsPrivate}

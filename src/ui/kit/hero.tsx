@@ -69,7 +69,7 @@ export function StatTile({
         {label}
       </Text>
       {amount !== undefined ? (
-        <Money value={amount} kind={kind} compact style={[figure, { color: kind ? undefined : p.ink }]} />
+        <Money value={amount} kind={kind} compact style={[figure, kind ? null : { color: p.ink }]} />
       ) : (
         <Text style={[figure, { color: p.ink }]} numberOfLines={1} adjustsFontSizeToFit>
           {value}

@@ -87,8 +87,7 @@ export default function SyncScreen() {
           <View style={styles.lockNote}>
             <Icon name="lock-outline" size={16} color={p.inkMuted} />
             <Text style={[type.bodySm, { color: p.inkMuted, flex: 1 }]}>
-              Files are encrypted with your family passphrase; anyone else who gets one sees nothing readable. Private accounts stay on this
-              phone.
+              Files are encrypted with your family passphrase; anyone else who gets one sees nothing readable. Private accounts stay on this phone.
             </Text>
           </View>
         </View>
@@ -111,7 +110,11 @@ export default function SyncScreen() {
             />
           ))}
           {peers.length === 0 ? (
-            <ListRow icon="account-plus-outline" title="No partner phone yet" description="Send them a sync file; after they join, they appear here" />
+            <ListRow
+              icon="account-plus-outline"
+              title="No partner phone yet"
+              description="Send them a sync file; after they join, they appear here"
+            />
           ) : null}
         </ListGroup>
         <Text style={[type.bodySm, { color: p.inkMuted, textAlign: 'center', marginTop: -space.md }]}>

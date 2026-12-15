@@ -25,8 +25,18 @@ export default function RecurringList() {
       <Stack.Screen options={{ title: 'Recurring & bills' }} />
       <HeroCard>
         <StatGroup>
-          <StatTile label="Fixed · month" amount={Math.round(monthlyOut)} kind="expense" caption={`${active.filter((r) => r.kind === 'expense').length} bills & EMIs`} />
-          <StatTile label="Income · month" amount={Math.round(monthlyIn)} kind="income" caption={monthlyIn ? `${Math.round((monthlyOut / monthlyIn) * 100)}% goes to fixed costs` : 'Add your salary'} />
+          <StatTile
+            label="Fixed · month"
+            amount={Math.round(monthlyOut)}
+            kind="expense"
+            caption={`${active.filter((r) => r.kind === 'expense').length} bills & EMIs`}
+          />
+          <StatTile
+            label="Income · month"
+            amount={Math.round(monthlyIn)}
+            kind="income"
+            caption={monthlyIn ? `${Math.round((monthlyOut / monthlyIn) * 100)}% goes to fixed costs` : 'Add your salary'}
+          />
         </StatGroup>
       </HeroCard>
 
@@ -48,7 +58,13 @@ export default function RecurringList() {
                   iconColor={r.kind === 'transfer' ? p.transfer : (c?.color ?? (p.mode === 'dark' ? p.lime : p.link))}
                   title={r.active ? r.name : `${r.name} (paused)`}
                   description={`${describeSchedule(r)} · next ${formatDate(r.nextDate, false)} · ${r.autoPost ? 'auto' : 'reminder only'}`}
-                  right={<Money value={r.amount} kind={r.kind === 'income' ? 'income' : undefined} style={[type.amount, r.kind === 'income' ? null : { color: p.ink }]} />}
+                  right={
+                    <Money
+                      value={r.amount}
+                      kind={r.kind === 'income' ? 'income' : undefined}
+                      style={[type.amount, r.kind === 'income' ? null : { color: p.ink }]}
+                    />
+                  }
                   chevron
                   onPress={() => router.push({ pathname: '/recurring/edit', params: { id: r.id } })}
                 />
@@ -77,5 +93,15 @@ export default function RecurringList() {
 
 const styles = StyleSheet.create({
   screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
-  due: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.md, marginBottom: space.md, paddingLeft: space.md, paddingRight: space.xs, paddingVertical: space.xs, borderRadius: radius.md },
+  due: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    marginHorizontal: space.md,
+    marginBottom: space.md,
+    paddingLeft: space.md,
+    paddingRight: space.xs,
+    paddingVertical: space.xs,
+    borderRadius: radius.md,
+  },
 });

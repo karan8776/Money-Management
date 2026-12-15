@@ -81,8 +81,8 @@ export default function BackupScreen() {
             </View>
           </View>
           <Text style={[type.body, { color: p.inkMuted }]}>
-            One file with everything, including private accounts, locked with your family passphrase. Save it to Google Drive, email it to
-            yourself, or copy it to a computer. Do this at least once a month.
+            One file with everything, including private accounts, locked with your family passphrase. Save it to Google Drive, email it to yourself,
+            or copy it to a computer. Do this at least once a month.
           </Text>
           <View style={styles.actions}>
             <Button mode="contained" icon="cloud-upload-outline" onPress={backup} loading={busy === 'backup'} disabled={!!busy} style={styles.grow}>
@@ -93,8 +93,8 @@ export default function BackupScreen() {
             </Button>
           </View>
           <Text style={[type.bodySm, { color: p.inkMuted }]}>
-            Restoring merges the backup into what is on this phone; it never deletes anything. The app also keeps a weekly automatic backup
-            inside its own storage.
+            Restoring merges the backup into what is on this phone; it never deletes anything. The app also keeps a weekly automatic backup inside its
+            own storage.
           </Text>
         </View>
 

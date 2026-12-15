@@ -37,11 +37,13 @@ export default function EditRecurring() {
   const payFrom = accounts.find((a) => a.type === 'bank') ?? accounts.find((a) => a.id !== loanId);
   const members = useMemo(() => listMembers(store), [store]);
 
-  const [name, setName] = useState(existing?.name ?? (loan ? `${loan.name} EMI` : prefill.name ?? ''));
+  const [name, setName] = useState(existing?.name ?? (loan ? `${loan.name} EMI` : (prefill.name ?? '')));
   const [kind, setKind] = useState<TxKind>(existing?.kind ?? (loan ? 'transfer' : 'expense'));
   const [amount, setAmount] = useState(existing ? paiseToInput(existing.amount) : loan?.emi ? paiseToInput(loan.emi) : '');
-  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? (loan ? null : prefill.categoryId ?? null));
-  const [accountId, setAccountId] = useState(existing?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '');
+  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? (loan ? null : (prefill.categoryId ?? null)));
+  const [accountId, setAccountId] = useState(
+    existing?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '',
+  );
   const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? loan?.id ?? null);
   const [memberId, setMemberId] = useState<string | null>(existing?.memberId ?? store.getDevice(DEVICE.meMemberId));
   const [frequency, setFrequency] = useState<Frequency>(existing?.frequency ?? 'monthly');
@@ -221,7 +223,14 @@ export default function EditRecurring() {
             </Chip>
           ))}
         </Choices>
-        {existing ? <ToggleRow title="Active" description={active ? undefined : 'Paused: nothing is recorded or reminded.'} value={active} onValueChange={setActive} /> : null}
+        {existing ? (
+          <ToggleRow
+            title="Active"
+            description={active ? undefined : 'Paused: nothing is recorded or reminded.'}
+            value={active}
+            onValueChange={setActive}
+          />
+        ) : null}
       </Section>
 
       <View style={{ gap: space.md }}>

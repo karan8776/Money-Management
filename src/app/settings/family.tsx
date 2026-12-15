@@ -30,7 +30,11 @@ export default function FamilySettings() {
   const [devDraft, setDevDraft] = useState<string | null>(null);
 
   const openEdit = (m?: Member) =>
-    setEdit(m ? { id: m.id, name: m.name, emoji: m.emoji, color: m.color } : { name: '', emoji: '🙂', color: MEMBER_COLORS[members.length % MEMBER_COLORS.length] });
+    setEdit(
+      m
+        ? { id: m.id, name: m.name, emoji: m.emoji, color: m.color }
+        : { name: '', emoji: '🙂', color: MEMBER_COLORS[members.length % MEMBER_COLORS.length] },
+    );
 
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">

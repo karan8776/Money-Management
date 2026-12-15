@@ -37,7 +37,9 @@ export default function Accounts() {
                 left={<CategoryAvatar icon={accountIcon(b.account.type)} color={p.mode === 'dark' ? p.lime : p.link} size={36} />}
                 title={`${b.account.name}${b.account.isPrivate ? '  🔒' : ''}`}
                 description={`${owner(b.account.ownerId)}${b.account.isPrivate ? ' · private to this phone' : ''}`}
-                right={<Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} style={[type.amount, { color: b.value < 0 ? undefined : p.ink }]} />}
+                right={
+                  <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} style={[type.amount, b.value < 0 ? null : { color: p.ink }]} />
+                }
                 chevron
                 onPress={() =>
                   b.account.type === 'investment'

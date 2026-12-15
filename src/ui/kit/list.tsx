@@ -123,7 +123,9 @@ export function IconTile({ icon, size = 40, tone }: { icon: string; size?: numbe
   const bg = color ? alpha(color, p.mode === 'dark' ? 0.16 : 0.14) : p.mode === 'dark' ? alpha(p.lime, 0.14) : p.lime;
   const fg = color ?? (p.mode === 'dark' ? p.lime : p.onLime);
   return (
-    <View style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+    <View
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.3), backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}
+    >
       <Icon name={icon} size={Math.round(size * 0.5)} color={fg} />
     </View>
   );

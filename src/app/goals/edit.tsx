@@ -1,7 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
 
 import type { GoalKind } from '@/db/schema';
 import { today } from '@/domain/dates';
@@ -10,14 +9,16 @@ import { formatINR, paiseToInput, parseRupeesToPaise } from '@/domain/money';
 import { averageMonthlyExpense, contributions, deleteGoal, getGoal, listGoals, saveGoal, setGoalAccounts, targetDateIn } from '@/repos/goals';
 import { accountBalances } from '@/repos/reports';
 import { GOAL_TEMPLATES, goalTemplate } from '@/seed/defaults';
-import { Card, muted } from '@/ui/components';
 import { useHideAmounts, useStore } from '@/ui/data';
 import { bpToInput, inputToBp, monthYear } from '@/ui/format';
+import { Button, Callout, Chip, Choices, Field, Hint, Section } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
+import { useTokens } from '@/ui/theme';
+import { layout, space } from '@/ui/tokens';
 
 export default function EditGoal() {
   const store = useStore();
-  const theme = useTheme();
+  const t = useTokens();
   const hidden = useHideAmounts();
   const params = useLocalSearchParams<{ id?: string; kind?: GoalKind }>();
   const todayISO = today();
@@ -80,11 +81,7 @@ export default function EditGoal() {
     if (typeof inflBp !== 'number' || typeof retBp !== 'number') return setError('Enter inflation and return like 6 or 7.5');
     try {
       store.batch(() => {
-        const id = saveGoal(
-          store,
-          { name, kind, icon, color, target: targetPaise, targetDate, inflationBp: inflBp, returnBp: retBp },
-          existing?.id,
-        );
+        const id = saveGoal(store, { name, kind, icon, color, target: targetPaise, targetDate, inflationBp: inflBp, returnBp: retBp }, existing?.id);
         setGoalAccounts(store, id, linked);
       });
       goBack();
@@ -96,42 +93,45 @@ export default function EditGoal() {
   const inr = (p: number) => (hidden ? '₹ ••••' : formatINR(p, { compact: true }));
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: t.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: existing ? 'Edit goal' : 'New goal' }} />
-      <Text variant="labelLarge">Goal</Text>
-      <View style={styles.chips}>
-        {GOAL_TEMPLATES.map((g) => (
-          <Chip key={g.kind} icon={g.icon} selected={kind === g.kind} onPress={() => pickTemplate(g.kind)}>
-            {g.name}
-          </Chip>
-        ))}
-      </View>
-      {template.hint ? (
-        <Text variant="bodySmall" style={muted(theme)}>
-          {template.hint}
-        </Text>
-      ) : null}
-      <TextInput mode="outlined" label="Name" value={name} onChangeText={setName} />
-      <TextInput mode="outlined" label="Cost in today’s money (₹)" keyboardType="decimal-pad" value={target} onChangeText={setTarget} />
-      {suggestion ? (
-        <Button mode="text" icon="lightbulb-on-outline" compact style={{ alignSelf: 'flex-start' }} onPress={() => setTarget(paiseToInput(suggestion.amount))}>
-          {`Use ${inr(suggestion.amount)}: ${suggestion.text}`}
-        </Button>
-      ) : null}
-      <View style={[styles.row, { gap: 8 }]}>
-        <TextInput mode="outlined" label="Years away" keyboardType="decimal-pad" value={years} onChangeText={setYears} style={{ flex: 1 }} />
-        <TextInput mode="outlined" label="Inflation %" keyboardType="decimal-pad" value={inflation} onChangeText={setInflation} style={{ flex: 1 }} />
-        <TextInput mode="outlined" label="Return %" keyboardType="decimal-pad" value={ret} onChangeText={setRet} style={{ flex: 1 }} />
-      </View>
-      <HelperText type="info" style={{ paddingHorizontal: 0 }}>
-        {targetDate ? `Target: ${monthYear(targetDate)}. ` : ''}Return is what the money saved for it earns a year: about 6–7% in FD/RD or debt, 10–12% in
-        equity over 7+ years.
-      </HelperText>
+      <Section title="Goal">
+        <Choices>
+          {GOAL_TEMPLATES.map((g) => (
+            <Chip key={g.kind} icon={g.icon} selected={kind === g.kind} onPress={() => pickTemplate(g.kind)}>
+              {g.name}
+            </Chip>
+          ))}
+        </Choices>
+        {template.hint ? <Hint>{template.hint}</Hint> : null}
+        <Field label="Name" value={name} onChangeText={setName} />
+        <View style={{ gap: space.xs }}>
+          <Field label="Cost in today’s money (₹)" keyboardType="decimal-pad" value={target} onChangeText={setTarget} />
+          {suggestion ? (
+            <Button mode="text" icon="lightbulb-on-outline" compact onPress={() => setTarget(paiseToInput(suggestion.amount))}>
+              {`Use ${inr(suggestion.amount)}: ${suggestion.text}`}
+            </Button>
+          ) : null}
+        </View>
+      </Section>
+
+      <Section
+        title="When & growth"
+        footnote={`${targetDate ? `Target: ${monthYear(targetDate)}. ` : ''}Return is what the money saved for it earns a year: about 6–7% in FD/RD or debt, 10–12% in equity over 7+ years.`}
+      >
+        <View style={styles.trio}>
+          <Field label="Years away" keyboardType="decimal-pad" value={years} onChangeText={setYears} style={styles.third} />
+          <Field label="Inflation %" keyboardType="decimal-pad" value={inflation} onChangeText={setInflation} style={styles.third} />
+          <Field label="Return %" keyboardType="decimal-pad" value={ret} onChangeText={setRet} style={styles.third} />
+        </View>
+      </Section>
 
       {balances.length ? (
-        <>
-          <Text variant="labelLarge">Accounts saving for it</Text>
-          <View style={styles.chips}>
+        <Section
+          title="Accounts saving for it"
+          footnote="Their whole value counts towards this goal; an account counts towards one goal. You can also set money aside on the goal itself."
+        >
+          <Choices>
             {balances.map((b) => {
               const other = b.account.goalId && b.account.goalId !== existing?.id ? goalNames.get(b.account.goalId) : undefined;
               const on = linked.includes(b.account.id);
@@ -139,54 +139,56 @@ export default function EditGoal() {
                 <Chip
                   key={b.account.id}
                   selected={on}
+                  icon="link-variant"
                   onPress={() => setLinked((l) => (on ? l.filter((x) => x !== b.account.id) : [...l, b.account.id]))}
                 >
                   {`${b.account.name}${other && !on ? ` (in ${other})` : ''}`}
                 </Chip>
               );
             })}
-          </View>
-          <Text variant="bodySmall" style={muted(theme)}>
-            Their whole value counts towards this goal; an account counts towards one goal. You can also set money aside on the goal
-            itself.
-          </Text>
-        </>
+          </Choices>
+        </Section>
       ) : null}
 
       {preview ? (
-        <Card style={{ backgroundColor: theme.colors.secondaryContainer, borderColor: 'transparent' }}>
-          <Text variant="bodyMedium" style={{ color: theme.colors.onSecondaryContainer }}>
-            {preview.status === 'achieved'
+        <Callout
+          tone={preview.status === 'achieved' ? 'success' : 'brand'}
+          icon={preview.status === 'achieved' ? 'check-circle-outline' : 'calendar-month-outline'}
+          title={preview.status === 'achieved' ? 'Already there' : `${inr(preview.monthlyNeeded)} a month`}
+          body={
+            preview.status === 'achieved'
               ? `You already have ${inr(saved)}, enough for ${inr(preview.futureTarget)}.`
-              : `It will cost about ${inr(preview.futureTarget)} by then. ${saved ? `With ${inr(saved)} saved, put` : 'Put'} away ${inr(
-                  preview.monthlyNeeded,
-                )} a month to get there.`}
-          </Text>
-        </Card>
+              : `It will cost about ${inr(preview.futureTarget)} by then. ${saved ? `With ${inr(saved)} saved, put` : 'Put'} away ${inr(preview.monthlyNeeded)} a month to get there.`
+          }
+        />
       ) : null}
 
-      {error ? <HelperText type="error">{error}</HelperText> : null}
-      <Button mode="contained" onPress={save} contentStyle={{ paddingVertical: 6 }} style={{ marginTop: 8 }}>
-        Save goal
-      </Button>
-      {existing ? (
-        <Button
-          textColor={theme.colors.error}
-          onPress={() => {
-            if (!confirmDelete) return setConfirmDelete(true);
-            deleteGoal(store, existing.id);
-            goBack();
-          }}
-        >
-          {confirmDelete ? 'Tap again to delete the goal' : 'Delete goal'}
+      <View style={{ gap: space.md }}>
+        <Hint error>{error}</Hint>
+        <Button mode="contained" icon="flag-checkered" onPress={save} style={{ alignSelf: 'stretch' }}>
+          Save goal
         </Button>
-      ) : null}
+        {existing ? (
+          <Button
+            danger
+            icon="delete-outline"
+            style={{ alignSelf: 'center' }}
+            onPress={() => {
+              if (!confirmDelete) return setConfirmDelete(true);
+              deleteGoal(store, existing.id);
+              goBack();
+            }}
+          >
+            {confirmDelete ? 'Tap again to delete the goal' : 'Delete goal'}
+          </Button>
+        ) : null}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center' },
+  screen: { padding: layout.screenMargin, gap: space.xxl, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  trio: { flexDirection: 'row', gap: space.sm },
+  third: { flex: 1, minWidth: 0 },
 });

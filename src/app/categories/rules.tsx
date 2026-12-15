@@ -77,7 +77,10 @@ export default function CategoryRules() {
 
   const match = draft ? (draft.type === 'merchant' ? merchantKey(draft.text) : normalizeText(draft.text)) : '';
   const pastMatches = useQuery(
-    (s) => (draft && draft.categoryId && match.length >= 2 ? transactionsForRule(s, { type: draft.type, match, kind: draft.kind, categoryId: draft.categoryId }) : []),
+    (s) =>
+      draft && draft.categoryId && match.length >= 2
+        ? transactionsForRule(s, { type: draft.type, match, kind: draft.kind, categoryId: draft.categoryId })
+        : [],
     [draft?.type, match, draft?.kind, draft?.categoryId],
   );
 
@@ -88,7 +91,12 @@ export default function CategoryRules() {
     store.batch(() => {
       const id = saveRule(store, { type: draft.type, text: draft.text, kind: draft.kind, categoryId: draft.categoryId!, private: draft.private });
       if (draft.id && id !== draft.id) deleteRule(store, draft.id);
-      if (draft.applyToPast && pastMatches.length) recategorize(store, pastMatches.map((t) => t.id), draft.categoryId!);
+      if (draft.applyToPast && pastMatches.length)
+        recategorize(
+          store,
+          pastMatches.map((t) => t.id),
+          draft.categoryId!,
+        );
     });
     setDraft(null);
   }
@@ -266,7 +274,13 @@ export default function CategoryRules() {
         />
         <Choices label="Category">
           {kindCats.map((c) => (
-            <Chip key={c.id} icon={c.icon} compact selected={draft?.categoryId === c.id} onPress={() => setDraft((d) => d && { ...d, categoryId: c.id })}>
+            <Chip
+              key={c.id}
+              icon={c.icon}
+              compact
+              selected={draft?.categoryId === c.id}
+              onPress={() => setDraft((d) => d && { ...d, categoryId: c.id })}
+            >
               {c.name}
             </Chip>
           ))}

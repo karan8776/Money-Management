@@ -102,8 +102,8 @@ export default function AiSettingsScreen() {
             <Toggle value={settings.enabled} onValueChange={(v) => update({ ...settings, enabled: v })} accessibilityLabel="AI assistant" />
           </View>
           <Text style={[type.bodySm, { color: t.inkMuted }]}>
-            Statements and bank SMS are read on this phone first. When a file has an unusual layout, an AI model can work out its columns;
-            for bank messages the app isn’t sure of, it can suggest the payee, account, category and transfers.
+            Statements and bank SMS are read on this phone first. When a file has an unusual layout, an AI model can work out its columns; for bank
+            messages the app isn’t sure of, it can suggest the payee, account, category and transfers.
           </Text>
           <View style={styles.promises}>
             {[
@@ -161,7 +161,9 @@ export default function AiSettingsScreen() {
               onBlur={storeKey}
               right={<Field.Icon icon={showKey ? 'eye-off' : 'eye'} onPress={() => setShowKey(!showKey)} />}
             />
-            <Hint>{savedKey ? 'Saved in this phone’s secure keystore. Not synced or backed up.' : 'Stored in this phone’s secure keystore only.'}</Hint>
+            <Hint>
+              {savedKey ? 'Saved in this phone’s secure keystore. Not synced or backed up.' : 'Stored in this phone’s secure keystore only.'}
+            </Hint>
           </View>
           <View style={{ gap: space.xs }}>
             <View style={styles.modelRow}>
@@ -175,7 +177,14 @@ export default function AiSettingsScreen() {
                 onChangeText={(v) => update({ ...settings, model: v })}
                 style={{ flex: 1 }}
               />
-              <Button mode="tonal" icon="format-list-bulleted" onPress={chooseModel} loading={busy === 'models'} disabled={!!busy} style={{ marginTop: 6 }}>
+              <Button
+                mode="tonal"
+                icon="format-list-bulleted"
+                onPress={chooseModel}
+                loading={busy === 'models'}
+                disabled={!!busy}
+                style={{ marginTop: 6 }}
+              >
                 Choose
               </Button>
             </View>
@@ -265,7 +274,9 @@ function ModelSheet({ models, onDismiss, onPick }: { models: ModelInfo[] | null;
             ) : null}
           </Pressable>
         ))}
-        {models && !shown.length ? <Text style={[type.body, { color: t.inkMuted, padding: space.lg, textAlign: 'center' }]}>No models match.</Text> : null}
+        {models && !shown.length ? (
+          <Text style={[type.body, { color: t.inkMuted, padding: space.lg, textAlign: 'center' }]}>No models match.</Text>
+        ) : null}
       </View>
     </Sheet>
   );
