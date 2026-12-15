@@ -1,12 +1,10 @@
 import { useEffect } from 'react';
-import { View } from 'react-native';
-import { Text, useTheme } from 'react-native-paper';
+import { Text, View } from 'react-native';
 import Animated, { useAnimatedProps, useSharedValue, withSpring } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
 import type { HealthBand, HealthStatus } from '@/domain/health';
 
-import { useTone } from './components';
 import { spring } from './motion';
 import { useTokens } from './theme';
 import { type } from './tokens';
@@ -20,20 +18,19 @@ export const BAND_LABEL: Record<HealthBand, string> = {
 
 /** Color for a band or an area's status. */
 export function useHealthColor() {
-  const theme = useTheme();
-  const t = useTone();
+  const p = useTokens();
   return (k: HealthBand | HealthStatus | null): string => {
     switch (k) {
       case 'excellent':
       case 'good':
-        return t.income;
+        return p.positive;
       case 'ok':
       case 'fair':
-        return t.warning;
+        return p.warning;
       case 'poor':
-        return t.expense;
+        return p.negative;
       default:
-        return theme.colors.onSurfaceVariant;
+        return p.inkMuted;
     }
   };
 }
@@ -56,7 +53,6 @@ export function ScoreRing({
   textColor?: string;
   caption?: string;
 }) {
-  const theme = useTheme();
   const p = useTokens();
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -68,7 +64,11 @@ export function ScoreRing({
   const arc = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - progress.get()) }));
   const big = size >= 100;
   return (
-    <View style={{ width: size, height: size }} accessibilityRole="image" accessibilityLabel={score === null ? 'No score yet' : `Score ${score} out of 100`}>
+    <View
+      style={{ width: size, height: size }}
+      accessibilityRole="image"
+      accessibilityLabel={score === null ? 'No score yet' : `Score ${score} out of 100`}
+    >
       <Svg width={size} height={size}>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={track ?? p.track} strokeWidth={stroke} fill="none" />
         {pct > 0 ? (
@@ -90,16 +90,12 @@ export function ScoreRing({
         <Text
           style={[
             big ? type.display : type.stat,
-            { color: textColor ?? theme.colors.onSurface, fontVariant: ['tabular-nums'], fontSize: big ? Math.round(size * 0.3) : Math.round(size * 0.32) },
+            { color: textColor ?? p.ink, fontVariant: ['tabular-nums'], fontSize: big ? Math.round(size * 0.3) : Math.round(size * 0.32) },
           ]}
         >
           {score === null ? '—' : score}
         </Text>
-        {caption ? (
-          <Text variant="labelSmall" style={{ color: textColor ?? theme.colors.onSurfaceVariant, opacity: 0.8 }}>
-            {caption}
-          </Text>
-        ) : null}
+        {caption ? <Text style={[type.label, { fontSize: 11, color: textColor ?? p.inkMuted, opacity: 0.8 }]}>{caption}</Text> : null}
       </View>
     </View>
   );
