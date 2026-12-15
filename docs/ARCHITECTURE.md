@@ -195,6 +195,12 @@ carries exactly the same change sets.
 
 - **Tokens** (`src/ui/tokens.ts`): the dark and light palettes, spacing on a 4pt grid, radii, type scale, springs and durations. Contrast is unit-tested (`tokens.test.ts`). Category colors are user data and are only tinted for display (`categoryTint`), never rewritten.
 - **Theme** (`src/ui/theme.ts`): builds Paper's MD3 theme and the navigation theme from the tokens, so Paper widgets and `variant=` text follow the brand. `useTokens()` gives screens the active palette.
-- **Kit** (`src/ui/kit/`): the shared primitives (Pressable with spring and haptic, Button, Chip, SegmentedControl, Toggle, HeroCard, StatGroup, ListGroup, Callout, Sheet, AnimatedAmount, AmountPad). New screens build from these.
+- **Kit** (`src/ui/kit/`): the shared primitives. New screens build from these.
+  - Press and choose: Pressable (spring and haptic), Button (`contained`, `lime`, `tonal`, `outlined`, `text`; `danger`), IconButton, Chip, SegmentedControl, Toggle, Checkbox, CheckRow, RadioRow.
+  - Forms: Field (Paper's outlined TextInput, themed; pass `style={{ backgroundColor: p.raised }}` inside a Sheet), Hint (helper or error line), Section (overline title, card, footnote), Choices (a labelled wrap of chips), ToggleRow, SearchField.
+  - Layout and figures: HeroCard (always dark: colors worked out outside it use `dark.*`), Overline, StatGroup and StatTile, ListGroup and ListRow (`inset` for rows without an icon tile), IconTile, Callout, Sheet, AnimatedAmount, AmountPad.
+  - Notes: `useToast()` from `src/ui/toast.tsx` on pushed screens.
+- **Paper's place**: Paper stays only for TextInput (through Field; the amount entry and onboarding use it directly), Dialog and Portal, themed Text and the theme provider. Buttons, chips, checkboxes, segmented buttons, ripples, snackbars and helper text come from the kit.
+- **Press targets**: never put one press target inside another (it nests `<button>`s on the web and confuses screen readers). A row with a tick and an edit action uses two sibling Pressables; a card with its own button is not pressable itself.
 - **Charts** (`src/ui/viz/`): SVG + Reanimated columns, area line, segment bar and meters with scrubbing on the UI thread. Income, spending and transfers use teal, coral and violet (never green vs red).
 - **Feel**: `haptics.ts` maps semantic haptics (tap, select, key, tick, threshold, success, error) to Android and iOS; `motion.ts` holds the shared easing, springs and entrances. Theme mode and haptics are per-phone settings (`DEVICE.themeMode`, `DEVICE.haptics`), changed in More → Appearance & feel.
