@@ -7,8 +7,21 @@ import { alpha, radius, space, type } from '../tokens';
 import { Badge } from './button';
 import { Pressable } from './pressable';
 
-/** A card of rows separated by inset hairlines, with an optional title above it. */
-export function ListGroup({ title, children, style }: { title?: string; children: ReactNode; style?: StyleProp<ViewStyle> }) {
+/**
+ * A card of rows separated by inset hairlines, with an optional title above it. `inset` is where
+ * the hairlines start: past the icon tile by default, 16 for rows without one.
+ */
+export function ListGroup({
+  title,
+  children,
+  inset = 68,
+  style,
+}: {
+  title?: string;
+  children: ReactNode;
+  inset?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
   const p = useTokens();
   const rows = Children.toArray(children).filter(Boolean);
   return (
@@ -21,7 +34,7 @@ export function ListGroup({ title, children, style }: { title?: string; children
       <View style={[styles.group, { backgroundColor: p.surface, borderColor: p.hairline }]}>
         {rows.map((r, i) => (
           <Fragment key={i}>
-            {i > 0 ? <View style={[styles.sep, { backgroundColor: p.hairline }]} /> : null}
+            {i > 0 ? <View style={[styles.sep, { marginLeft: inset, backgroundColor: p.hairline }]} /> : null}
             {r}
           </Fragment>
         ))}
@@ -134,7 +147,7 @@ export function IconTile({ icon, size = 40, tone }: { icon: string; size?: numbe
 const styles = StyleSheet.create({
   title: { marginBottom: space.sm, marginLeft: space.xs },
   group: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  sep: { height: StyleSheet.hairlineWidth, marginLeft: 68 },
+  sep: { height: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12, minHeight: 60 },
   iconTile: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 2, minWidth: 0 },

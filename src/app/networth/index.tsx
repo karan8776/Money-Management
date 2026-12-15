@@ -1,7 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Button, HelperText, Text, TextInput, TouchableRipple, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ALLOC_CLASSES, type TargetAllocation } from '@/domain/allocation';
 import { formatDate, today } from '@/domain/dates';
@@ -9,18 +8,16 @@ import { formatINR } from '@/domain/money';
 import { netWorthHistory, netWorthSummary, setTargetAllocation } from '@/repos/networth';
 import { investKindInfo } from '@/seed/defaults';
 import { NetWorthLine, StackedBar } from '@/ui/charts';
-import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, SectionTitle, useTone } from '@/ui/components';
-import { dark } from '@/ui/tokens';
-import { HeroCard, StatTile } from '@/ui/kit';
+import { CategoryAvatar, EmptyState, Money } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { formatReturn } from '@/ui/format';
+import { Button, Callout, Field, HeroCard, Hint, ListGroup, ListRow, Overline, Section, StatGroup, StatTile } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { dark, layout, space, type } from '@/ui/tokens';
 
 export default function NetWorth() {
-  const theme = useTheme();
-  const t = useTone();
+  const p = useTokens();
   const hidden = useHideAmounts();
-  const { width } = useWindowDimensions();
-  const contentWidth = Math.min(width, 720) - 32;
   const todayISO = today();
   const sum = useQuery((s) => netWorthSummary(s, todayISO), [todayISO]);
   const history = useQuery((s) => netWorthHistory(s, todayISO, 12), [todayISO]);
@@ -29,239 +26,164 @@ export default function NetWorth() {
   const first = history[0];
   const change = history.length > 1 ? sum.netWorth - first.value : null;
   const nonProperty = sum.investments - sum.property;
+  const accent = p.mode === 'dark' ? p.lime : p.link;
+  const addInvestment = () => router.push({ pathname: '/accounts/edit', params: { type: 'investment' } });
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: 'Net worth' }} />
       <HeroCard>
-        <Text variant="labelLarge" style={{ color: dark.ink }}>
-          Net worth
-        </Text>
-        <Money value={sum.netWorth} variant="displaySmall" style={{ fontWeight: '800', color: dark.ink }} />
+        <Overline color={dark.inkMuted}>Net worth</Overline>
+        <Money value={sum.netWorth} hero style={{ color: dark.ink, fontSize: 40 }} />
         {change !== null ? (
-          <Text variant="bodyMedium" style={{ color: dark.ink }}>
+          <Text style={[type.bodySm, { color: change < 0 ? dark.negative : dark.positive }]}>
             {hidden ? '••••' : formatINR(change, { compact: true, showPlus: true })} since {formatDate(first.date)}
           </Text>
         ) : null}
-        <View style={[styles.row, { marginTop: 12, gap: 8 }]}>
-          <Stat label="You have" value={sum.assets} />
-          <Stat label="You owe" value={sum.liabilities} />
-        </View>
+        <StatGroup style={{ marginTop: space.lg }}>
+          <StatTile label="You have" amount={sum.assets} compact />
+          <StatTile label="You owe" amount={sum.liabilities} compact />
+        </StatGroup>
       </HeroCard>
 
       {history.length > 1 ? (
-        <>
-          <SectionTitle title="Over time" />
-          <Card>
-            <NetWorthLine data={history} width={contentWidth - 32} />
-            <Text variant="bodySmall" style={[muted(theme), { marginTop: 6 }]}>
-              Month-end values from your accounts and investment valuations.
-            </Text>
-          </Card>
-        </>
+        <Section title="Over time" footnote="Month-end values from your accounts and investment valuations.">
+          <NetWorthLine data={history} />
+        </Section>
       ) : null}
 
-      <SectionTitle
-        title="What it’s made of"
-        action={
-          <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/accounts')}>
-            Accounts
-          </Text>
-        }
-      />
-      <Card padded={false}>
+      <ListGroup title="What it’s made of">
         <BreakdownRow icon="bank-outline" label="Bank, cash & wallets" value={sum.cash} />
-        <BreakdownRow icon="chart-line" label="Investments" value={nonProperty} border />
-        {sum.property ? <BreakdownRow icon="home-city-outline" label="Property" value={sum.property} border /> : null}
-        <BreakdownRow icon="credit-card-outline" label="Cards & loans" value={-sum.owed} border />
-      </Card>
+        <BreakdownRow icon="chart-line" label="Investments" value={nonProperty} />
+        {sum.property ? <BreakdownRow icon="home-city-outline" label="Property" value={sum.property} /> : null}
+        <BreakdownRow icon="credit-card-outline" label="Cards & loans" value={-sum.owed} />
+        <ListRow icon="wallet-outline" title="All accounts" onPress={() => router.push('/accounts')} />
+      </ListGroup>
 
-      <SectionTitle
-        title="Investments"
-        action={
-          <Text
-            variant="labelLarge"
-            style={{ color: theme.colors.primary }}
-            onPress={() => router.push({ pathname: '/accounts/edit', params: { type: 'investment' } })}
-          >
-            Add
-          </Text>
-        }
-      />
       {sum.holdings.length === 0 ? (
-        <Card>
+        <Section title="Investments">
           <EmptyState
             icon="chart-areaspline"
             title="Track your investments"
             body="Add mutual funds, stocks, FDs, PPF, EPF, NPS, gold or property. Update their value now and then to see your returns."
             action={
-              <Button mode="contained" icon="plus" onPress={() => router.push({ pathname: '/accounts/edit', params: { type: 'investment' } })}>
+              <Button mode="contained" icon="plus" onPress={addInvestment}>
                 Add investment
               </Button>
             }
           />
-        </Card>
+        </Section>
       ) : (
-        <Card padded={false}>
+        <ListGroup title="Investments">
           {sum.portfolio ? (
-            <View style={[styles.portfolio, { borderColor: theme.colors.outlineVariant }]}>
-              <MiniStat label="Invested" value={<Money value={sum.portfolio.invested} compact variant="titleSmall" />} />
-              <MiniStat label="Value" value={<Money value={sum.portfolio.value} compact variant="titleSmall" />} />
-              <MiniStat
-                label="Gain"
-                value={<Money value={sum.portfolio.gain} compact showPlus kind="auto" variant="titleSmall" />}
-              />
-              <MiniStat
+            <StatGroup style={styles.portfolio}>
+              <StatTile label="Put in" amount={sum.portfolio.invested} compact />
+              <StatTile label="Value" amount={sum.portfolio.value} compact />
+              <StatTile label="Gain" amount={sum.portfolio.gain} kind="auto" compact />
+              <StatTile
                 label="XIRR"
                 value={
-                  <Text variant="titleSmall" style={{ color: (sum.portfolio.xirr ?? 0) < 0 ? t.expense : undefined }}>
+                  <Text style={[type.stat, { fontSize: 17, color: (sum.portfolio.xirr ?? 0) < 0 ? p.negative : p.ink }]}>
                     {formatReturn(sum.portfolio.xirr)}
                   </Text>
                 }
+                compact
               />
-            </View>
+            </StatGroup>
           ) : null}
-          {sum.holdings.map((h, i) => {
+          {sum.holdings.map((h) => {
             const info = investKindInfo(h.account.investKind);
             return (
-              <TouchableRipple
+              <ListRow
                 key={h.account.id}
-                onPress={() => router.push({ pathname: '/networth/investment', params: { id: h.account.id } })}
-                style={i > 0 || sum.portfolio ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant } : undefined}
-              >
-                <View style={styles.listRow}>
-                  <CategoryAvatar icon={info.icon} color={theme.colors.primary} size={36} />
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyLarge" style={{ fontWeight: '600' }} numberOfLines={1}>
-                      {h.account.name}
-                      {h.account.isPrivate ? '  🔒' : ''}
-                    </Text>
-                    <Text variant="bodySmall" style={muted(theme)} numberOfLines={1}>
-                      {info.label}
-                      {h.valuedOn ? ` · valued ${formatDate(h.valuedOn, false)}` : ' · not valued yet'}
-                    </Text>
-                  </View>
+                left={<CategoryAvatar icon={info.icon} color={accent} size={36} />}
+                title={`${h.account.name}${h.account.isPrivate ? '  🔒' : ''}`}
+                description={`${info.label}${h.valuedOn ? ` · valued ${formatDate(h.valuedOn, false)}` : ' · not valued yet'}`}
+                right={
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Money value={h.value} variant="bodyLarge" style={{ fontWeight: '600' }} />
+                    <Money value={h.value} style={[type.amount, { color: p.ink }]} />
                     {h.ret.gainPct !== null && h.valuedOn ? (
-                      <Text variant="labelSmall" style={{ color: h.ret.gain < 0 ? t.expense : t.income }}>
+                      <Text style={[type.bodySm, { color: h.ret.gain < 0 ? p.negative : p.positive }]}>
                         {h.ret.gain >= 0 ? '+' : ''}
                         {h.ret.gainPct}%
                       </Text>
                     ) : null}
                   </View>
-                </View>
-              </TouchableRipple>
+                }
+                chevron
+                onPress={() => router.push({ pathname: '/networth/investment', params: { id: h.account.id } })}
+              />
             );
           })}
-        </Card>
+          <ListRow icon="plus" title="Add investment" onPress={addInvestment} />
+        </ListGroup>
       )}
 
       {sum.maturing.length ? (
-        <>
-          <SectionTitle title="Maturing soon" />
-          <Card padded={false}>
-            {sum.maturing.map((m, i) => (
-              <View
-                key={m.account.id}
-                style={[styles.listRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-              >
-                <Icon name="calendar-clock" color={t.warning} />
-                <View style={{ flex: 1 }}>
-                  <Text variant="bodyMedium" style={{ fontWeight: '600' }}>
-                    {m.account.name}
-                  </Text>
-                  <Text variant="bodySmall" style={muted(theme)}>
-                    {formatDate(m.date)} · {m.daysLeft === 0 ? 'today' : `in ${m.daysLeft} days`}. Decide where it goes next.
-                  </Text>
-                </View>
-                <Money value={m.value} variant="bodyMedium" />
-              </View>
-            ))}
-          </Card>
-        </>
+        <ListGroup title="Maturing soon">
+          {sum.maturing.map((m) => (
+            <ListRow
+              key={m.account.id}
+              icon="calendar-clock"
+              iconColor={p.warning}
+              title={m.account.name}
+              description={`${formatDate(m.date)} · ${m.daysLeft === 0 ? 'today' : `in ${m.daysLeft} days`}. Decide where it goes next.`}
+              right={<Money value={m.value} style={[type.amount, { color: p.ink }]} />}
+            />
+          ))}
+        </ListGroup>
       ) : null}
 
       {sum.allocation.total > 0 ? (
-        <>
-          <SectionTitle
-            title="Asset allocation"
-            action={
-              <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => setEditingTarget((v) => !v)}>
-                {editingTarget ? 'Close' : 'Target'}
+        <Section
+          title="Asset allocation"
+          footnote="Now / target. Investments only; property is left out. Set each investment’s class in its details."
+        >
+          <StackedBar parts={sum.allocation.rows.map((r) => ({ value: r.value, color: r.color }))} />
+          {sum.allocation.rows.map((r) => (
+            <View key={r.cls} style={[styles.row, { gap: space.md }]}>
+              <View style={[styles.dot, { backgroundColor: r.color }]} />
+              <Text style={[type.body, { color: p.ink, flex: 1 }]}>{r.label}</Text>
+              <Text style={[type.bodySm, { color: p.inkMuted, textAlign: 'right' }]} numberOfLines={1}>
+                {r.pct}% <Text style={{ color: p.inkFaint }}>/ {r.targetPct}%</Text>
               </Text>
-            }
-          />
-          <Card>
-            <View style={{ gap: 12 }}>
-              <StackedBar parts={sum.allocation.rows.map((r) => ({ value: r.value, color: r.color }))} />
-              {sum.allocation.rows.map((r) => (
-                <View key={r.cls} style={[styles.row, { gap: 10 }]}>
-                  <View style={[styles.dot, { backgroundColor: r.color }]} />
-                  <Text variant="bodyMedium" style={{ flex: 1 }}>
-                    {r.label}
-                  </Text>
-                  <Text variant="bodySmall" style={[muted(theme), { textAlign: 'right' }]} numberOfLines={1}>
-                    {r.pct}% <Text variant="bodySmall" style={{ opacity: 0.7 }}>/ {r.targetPct}%</Text>
-                  </Text>
-                  <Money value={r.value} compact variant="bodyMedium" style={{ width: 70, textAlign: 'right' }} />
-                </View>
-              ))}
-              {sum.allocation.hints.map((h) => (
-                <View key={h} style={[styles.hint, { backgroundColor: `${t.warning}1A` }]}>
-                  <Icon name="scale-balance" color={t.warning} size={20} />
-                  <Text variant="bodySmall" style={{ flex: 1 }}>
-                    {hidden ? h.replace(/₹[\d.,]+[KLCr]*/g, '₹ ••••') : h}
-                  </Text>
-                </View>
-              ))}
-              {editingTarget ? <TargetEditor initial={sum.target} onDone={() => setEditingTarget(false)} /> : null}
-              <Text variant="bodySmall" style={muted(theme)}>
-                Now / target. Investments only; property is left out. Set each investment’s class in its details.
-              </Text>
+              <Money value={r.value} compact style={[type.amount, { width: 76, textAlign: 'right', color: p.ink }]} />
             </View>
-          </Card>
-        </>
+          ))}
+          {sum.allocation.hints.map((h) => (
+            <Callout key={h} tone="warning" icon="scale-balance" title="Rebalance" body={hidden ? h.replace(/₹[\d.,]+[KLCr]*/g, '₹ ••••') : h} />
+          ))}
+          {editingTarget ? (
+            <TargetEditor initial={sum.target} onDone={() => setEditingTarget(false)} />
+          ) : (
+            <Button mode="tonal" icon="target" onPress={() => setEditingTarget(true)}>
+              Set target mix
+            </Button>
+          )}
+        </Section>
       ) : null}
 
-      <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center', marginTop: 8 }]}>
+      <Text style={[type.bodySm, { color: p.inkMuted, textAlign: 'center' }]}>
         Values are what you enter; nothing is fetched online. General guidance, not investment advice.
       </Text>
     </ScrollView>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return <StatTile label={label} amount={value} compact />;
-}
-
-function MiniStat({ label, value }: { label: string; value: React.ReactNode }) {
-  const theme = useTheme();
+function BreakdownRow({ icon, label, value }: { icon: string; label: string; value: number }) {
+  const p = useTokens();
   return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelSmall" style={muted(theme)}>
-        {label}
-      </Text>
-      {value}
-    </View>
-  );
-}
-
-function BreakdownRow({ icon, label, value, border }: { icon: string; label: string; value: number; border?: boolean }) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.listRow, border && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}>
-      <Icon name={icon} color={theme.colors.onSurfaceVariant} />
-      <Text variant="bodyMedium" style={{ flex: 1 }}>
-        {label}
-      </Text>
-      <Money value={value} kind={value < 0 ? 'expense' : undefined} variant="bodyMedium" style={{ fontWeight: '600' }} />
-    </View>
+    <ListRow
+      icon={icon}
+      title={label}
+      right={<Money value={value} kind={value < 0 ? 'expense' : undefined} style={[type.amount, value < 0 ? null : { color: p.ink }]} />}
+    />
   );
 }
 
 function TargetEditor({ initial, onDone }: { initial: TargetAllocation; onDone: () => void }) {
   const store = useStore();
+  const p = useTokens();
   const [vals, setVals] = useState<Record<string, string>>({
     equity: String(initial.equity),
     debt: String(initial.debt),
@@ -278,38 +200,37 @@ function TargetEditor({ initial, onDone }: { initial: TargetAllocation; onDone: 
     }
   };
   return (
-    <View style={{ gap: 8 }}>
-      <Text variant="labelLarge">Target mix (%)</Text>
-      <View style={[styles.row, { gap: 8 }]}>
+    <View style={[styles.editor, { borderColor: p.hairline }]}>
+      <Text style={[type.label, { color: p.inkMuted }]}>Target mix (%)</Text>
+      <View style={[styles.row, { gap: space.sm }]}>
         {ALLOC_CLASSES.map((c) => (
-          <TextInput
+          <Field
             key={c.cls}
-            mode="outlined"
             dense
             label={c.label}
             keyboardType="number-pad"
             value={vals[c.cls]}
-            onChangeText={(v) => setVals((p) => ({ ...p, [c.cls]: v.replace(/\D/g, '') }))}
+            onChangeText={(v) => setVals((x) => ({ ...x, [c.cls]: v.replace(/\D/g, '') }))}
             style={{ flex: 1 }}
           />
         ))}
       </View>
-      {error ? <HelperText type="error">{error}</HelperText> : null}
-      <Text variant="bodySmall" style={{ opacity: 0.7 }}>
-        A common rule of thumb: equity % ≈ 100 − your age, less for goals under 5 years away.
-      </Text>
-      <Button mode="contained-tonal" onPress={save}>
-        Save target
-      </Button>
+      <Hint error>{error}</Hint>
+      <Hint>A common rule of thumb: equity % ≈ 100 − your age, less for goals under 5 years away.</Hint>
+      <View style={[styles.row, { gap: space.sm, justifyContent: 'flex-end' }]}>
+        <Button onPress={onDone}>Cancel</Button>
+        <Button mode="contained" icon="check" onPress={save}>
+          Save target
+        </Button>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 8, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  portfolio: { flexDirection: 'row', gap: 8, padding: 16 },
+  portfolio: { padding: space.lg },
   dot: { width: 10, height: 10, borderRadius: 5 },
-  hint: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, alignItems: 'flex-start' },
+  editor: { gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
 });

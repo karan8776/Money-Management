@@ -1,7 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Button, HelperText, SegmentedButtons, Text, TextInput, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { addDays, formatDate, today } from '@/domain/dates';
 import type { Forecast, ForecastEvent } from '@/domain/forecast';
@@ -9,24 +8,24 @@ import { formatINR, paiseToInput, parseRupeesToPaise } from '@/domain/money';
 import { ONE_OFF_LIMIT } from '@/domain/patterns';
 import { cashFlow, forecastKeepSetting, RATE_DAYS, setForecastKeep, type CashFlow } from '@/repos/forecast';
 import { NetWorthLine } from '@/ui/charts';
-import { Card, EmptyState, Icon, Money, muted, SectionTitle, useTone } from '@/ui/components';
-import { dark } from '@/ui/tokens';
-import { HeroCard, StatTile } from '@/ui/kit';
+import { EmptyState, Icon, Money } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
+import { Button, Callout, Field, HeroCard, Hint, ListGroup, ListRow, Overline, Section, SegmentedControl, StatGroup, StatTile } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { dark, layout, space, type } from '@/ui/tokens';
 
 export default function CashFlowForecast() {
-  const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const p = useTokens();
   const hidden = useHideAmounts();
   const todayISO = today();
   const cf = useQuery((s) => cashFlow(s, todayISO), [todayISO]);
-  const money = (p: number, opts: { compact?: boolean; showPlus?: boolean } = {}) => (hidden ? '₹ ••••' : formatINR(p, opts));
+  const money = (n: number, opts: { compact?: boolean; showPlus?: boolean } = {}) => (hidden ? '₹ ••••' : formatINR(n, opts));
 
   if (!cf) {
     return (
-      <View style={[styles.screen, { flex: 1, backgroundColor: theme.colors.background }]}>
+      <View style={[styles.screen, { flex: 1, backgroundColor: p.bg }]}>
         <Stack.Screen options={{ title: 'Cash-flow forecast' }} />
-        <Card>
+        <Section>
           <EmptyState
             icon="bank-outline"
             title="Add a bank account first"
@@ -37,7 +36,7 @@ export default function CashFlowForecast() {
               </Button>
             }
           />
-        </Card>
+        </Section>
       </View>
     );
   }
@@ -47,49 +46,30 @@ export default function CashFlowForecast() {
   const nextIn = cf.events.find((e) => e.amount > 0 && f.pinchDate !== null && e.date > f.pinchDate);
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: 'Cash-flow forecast' }} />
 
       <HeroCard>
-        <Text variant="labelLarge" style={{ color: dark.ink, opacity: 0.85 }}>
-          {f.safeToday !== null ? 'Safe to spend today' : `Expected on ${last}`}
-        </Text>
-        <Money
-          value={f.safeToday ?? f.endBalance}
-          variant="displaySmall"
-          style={{ fontWeight: '800', color: dark.ink }}
-        />
-        <Text variant="bodyMedium" style={{ color: dark.ink }}>
-          {heroLine(cf, money, nextIn)}
-        </Text>
-        <View style={styles.stats}>
-          <Stat label="Now" value={cf.balance} />
-          {f.safeToday !== null ? <Stat label={`On ${last}`} value={f.endBalance} /> : null}
-          <Stat label={`Lowest · ${formatDate(f.lowest.date, false)}`} value={f.lowest.balance} />
-        </View>
+        <Overline color={dark.inkMuted}>{f.safeToday !== null ? 'Safe to spend today' : `Expected on ${last}`}</Overline>
+        <Money value={f.safeToday ?? f.endBalance} hero style={{ color: dark.ink, fontSize: 40 }} />
+        <Text style={[type.bodySm, { color: dark.inkMuted }]}>{heroLine(cf, money, nextIn)}</Text>
+        <StatGroup style={{ marginTop: space.lg }}>
+          <StatTile label="Now" amount={cf.balance} compact />
+          {f.safeToday !== null ? <StatTile label={`On ${last}`} amount={f.endBalance} compact /> : null}
+          <StatTile label={`Low · ${formatDate(f.lowest.date, false)}`} amount={f.lowest.balance} compact />
+        </StatGroup>
       </HeroCard>
 
       <StatusCard cf={cf} money={money} />
 
       {f.days.length > 1 ? (
-        <>
-          <SectionTitle title="Balance day by day" />
-          <Card>
-            <NetWorthLine
-              data={f.days.map((d) => ({ label: formatDate(d.date, false), value: d.balance }))}
-              width={Math.min(width, 720) - 64}
-              points={f.days.length <= 12}
-            />
-            <Text variant="bodySmall" style={[muted(theme), { marginTop: 8 }]}>
-              Cash after card dues at the end of each day, at your usual spending.
-            </Text>
-          </Card>
-        </>
+        <Section title="Balance day by day" footnote="Cash after card dues at the end of each day, at your usual spending.">
+          <NetWorthLine data={f.days.map((d) => ({ label: formatDate(d.date, false), value: d.balance }))} points={f.days.length <= 12} />
+        </Section>
       ) : null}
 
-      <SectionTitle title="How it adds up" />
-      <Card padded={false}>
-        <Line label="Cash after card dues today" value={cf.balance} first />
+      <ListGroup title="How it adds up" inset={space.lg}>
+        <Line label="Cash after card dues today" value={cf.balance} />
         <Line label="Money coming in" value={f.moneyIn} sign="+" />
         <Line label="Bills, EMIs & SIPs" value={f.billsOut} sign="-" />
         <Line
@@ -99,74 +79,75 @@ export default function CashFlowForecast() {
           sign="-"
         />
         <Line label={`Expected on ${last}`} value={f.endBalance} total />
-      </Card>
+      </ListGroup>
 
-      <SectionTitle
-        title={`Coming up until ${last}`}
-        action={
-          <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/recurring')}>
-            Manage
-          </Text>
-        }
-      />
-      <Card padded={false}>
-        {cf.events.length ? (
-          cf.events.map((e, i) => <EventRow key={e.key} event={e} first={i === 0} />)
-        ) : (
+      {cf.events.length ? (
+        <ListGroup title={`Coming up until ${last}`}>
+          {cf.events.map((e) => (
+            <EventRow key={e.key} event={e} />
+          ))}
+          <ListRow icon="calendar-sync-outline" title="Manage recurring & bills" onPress={() => router.push('/recurring')} />
+        </ListGroup>
+      ) : (
+        <Section title={`Coming up until ${last}`}>
           <EmptyState
             icon="calendar-blank-outline"
             title="Nothing scheduled"
             body="Add salary, rent, EMIs and SIPs under Recurring & bills, and the forecast counts each on its date."
             action={
-              <Button mode="contained-tonal" icon="plus" onPress={() => router.push('/recurring/edit')}>
+              <Button mode="tonal" icon="plus" onPress={() => router.push('/recurring/edit')}>
                 Add a recurring item
               </Button>
             }
           />
-        )}
-      </Card>
+        </Section>
+      )}
 
       <KeepCard cf={cf} />
 
-      {cf.untracked.length || cf.rough || cf.oneOffs.count ? <SectionTitle title="Make it sharper" /> : null}
-      {cf.untracked.map((u) => (
-        <Card key={u.categoryId} style={{ gap: 8 }}>
-          <View style={[styles.row, { gap: 10, alignItems: 'flex-start' }]}>
-            <Icon name="calendar-plus" color={theme.colors.primary} size={20} />
-            <Text variant="bodyMedium" style={{ flex: 1 }}>
-              {u.name} (about {money(u.perMonth)} a month) is paid by hand, so the forecast spreads it over the month. Add it as a recurring bill
-              and it is counted on its date instead.
-            </Text>
-          </View>
-          <Button
-            mode="contained-tonal"
-            style={{ alignSelf: 'flex-start' }}
-            onPress={() => router.push({ pathname: '/recurring/edit', params: { name: u.name, categoryId: u.categoryId } })}
-          >
-            {`Add ${u.name.toLowerCase()} as a bill`}
-          </Button>
-        </Card>
-      ))}
-      {cf.rough || cf.oneOffs.count ? (
-        <Card style={{ gap: 8 }}>
-          {cf.rough ? (
-            <Note icon="timer-sand">
-              {cf.historyDays
-                ? `Usual spending is based on only ${cf.historyDays} ${cf.historyDays === 1 ? 'day' : 'days'} so far; it settles after two weeks.`
-                : 'No spending recorded yet, so only recurring items are counted. Record what you spend, or import a bank statement.'}
-            </Note>
+      {cf.untracked.length || cf.rough || cf.oneOffs.count ? (
+        <View style={{ gap: space.md }}>
+          <Overline style={{ marginLeft: space.xs }}>Make it sharper</Overline>
+          {cf.untracked.map((u) => (
+            <Callout
+              key={u.categoryId}
+              tone="brand"
+              icon="calendar-plus"
+              title={`Add ${u.name.toLowerCase()} as a bill`}
+              body={`${u.name} (about ${money(u.perMonth)} a month) is paid by hand, so the forecast spreads it over the month. As a recurring bill it is counted on its date instead.`}
+              actions={
+                <Button
+                  mode="tonal"
+                  icon="plus"
+                  onPress={() => router.push({ pathname: '/recurring/edit', params: { name: u.name, categoryId: u.categoryId } })}
+                >
+                  Add bill
+                </Button>
+              }
+            />
+          ))}
+          {cf.rough || cf.oneOffs.count ? (
+            <Section>
+              {cf.rough ? (
+                <Note icon="timer-sand">
+                  {cf.historyDays
+                    ? `Usual spending is based on only ${cf.historyDays} ${cf.historyDays === 1 ? 'day' : 'days'} so far; it settles after two weeks.`
+                    : 'No spending recorded yet, so only recurring items are counted. Record what you spend, or import a bank statement.'}
+                </Note>
+              ) : null}
+              {cf.oneOffs.count ? (
+                <Note icon="filter-remove-outline">
+                  {`${cf.oneOffs.count === 1 ? 'One large spend' : `${cf.oneOffs.count} large spends`} of ${formatINR(ONE_OFF_LIMIT)} or more (${money(
+                    cf.oneOffs.total,
+                  )} in all) ${cf.oneOffs.count === 1 ? 'is' : 'are'} treated as one-off and left out of usual spending.`}
+                </Note>
+              ) : null}
+            </Section>
           ) : null}
-          {cf.oneOffs.count ? (
-            <Note icon="filter-remove-outline">
-              {`${cf.oneOffs.count === 1 ? 'One large spend' : `${cf.oneOffs.count} large spends`} of ${formatINR(ONE_OFF_LIMIT)} or more (${money(
-                cf.oneOffs.total,
-              )} in all) ${cf.oneOffs.count === 1 ? 'is' : 'are'} treated as one-off and left out of usual spending.`}
-            </Note>
-          ) : null}
-        </Card>
+        </View>
       ) : null}
 
-      <Text variant="bodySmall" style={[muted(theme), { paddingHorizontal: 4 }]}>
+      <Text style={[type.bodySm, { color: p.inkMuted, paddingHorizontal: space.xs }]}>
         {`Counts ${cf.accounts.map((a) => a.account.name).join(', ')}. Moving money between them (a card bill, a cash withdrawal) changes nothing. Recurring items and future-dated entries are counted on their dates; usual spending is your day-to-day average over the last ${Math.round(
           RATE_DAYS / 30,
         )} months, leaving out recurring items and one-off spends. Income that isn’t set up as recurring is not expected. This is an estimate, not financial advice.`}
@@ -198,38 +179,23 @@ function keepPhrase(cf: CashFlow, money: (p: number) => string): string {
 }
 
 function StatusCard({ cf, money }: { cf: CashFlow; money: (p: number) => string }) {
-  const theme = useTheme();
-  const t = useTone();
   const f: Forecast = cf.forecast;
   if (f.status === 'ok') return null;
   const short = f.status === 'short';
-  const color = short ? t.expense : t.warning;
   const income = cf.events.find((e) => e.amount > 0 && e.date > f.lowest.date);
-  const title = short ? `Money may run short around ${formatDate(f.lowest.date, false)}` : `On course to end ${money((f.keep ?? 0) - f.endBalance)} below target`;
+  const title = short
+    ? `Money may run short around ${formatDate(f.lowest.date, false)}`
+    : `On course to end ${money((f.keep ?? 0) - f.endBalance)} below target`;
   const body = short
     ? `At your usual spending, cash after card dues falls to ${money(f.lowest.balance)}${income ? ` before ${income.name} on ${formatDate(income.date, false)}` : ''}. Spend less until then, or move money in from savings.`
     : `You expect ${money(f.endBalance)} on ${formatDate(cf.lastDay, false)} against ${keepPhrase(cf, money)}. Keep day-to-day spending near ${money(
         f.perDay ?? 0,
       )} a day to get there.`;
-  return (
-    <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderColor: color }}>
-      <View style={[styles.icon, { backgroundColor: `${color}1F` }]}>
-        <Icon name={short ? 'alert-circle-outline' : 'trending-down'} color={color} size={22} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-          {title}
-        </Text>
-        <Text variant="bodyMedium" style={muted(theme)}>
-          {body}
-        </Text>
-      </View>
-    </Card>
-  );
+  return <Callout tone={short ? 'danger' : 'warning'} icon={short ? 'alert-circle-outline' : 'trending-down'} title={title} body={body} />;
 }
 
 function KeepCard({ cf }: { cf: CashFlow }) {
-  const theme = useTheme();
+  const p = useTokens();
   const store = useStore();
   const hidden = useHideAmounts();
   const setting = useQuery(forecastKeepSetting);
@@ -238,148 +204,99 @@ function KeepCard({ cf }: { cf: CashFlow }) {
   const [error, setError] = useState<string | null>(null);
   const last = formatDate(cf.lastDay, false);
 
-  function choose(m: string) {
+  function choose(m: 'start' | 'amount') {
     setError(null);
-    setMode(m as 'start' | 'amount');
+    setMode(m);
     if (m === 'start') setForecastKeep(store, null);
   }
 
   function save() {
-    const p = parseRupeesToPaise(amount);
-    if (p === null) return setError('Enter an amount, like 25000.');
+    const paise = parseRupeesToPaise(amount);
+    if (paise === null) return setError('Enter an amount, like 25000.');
     setError(null);
-    setForecastKeep(store, p);
+    setForecastKeep(store, paise);
   }
 
   return (
-    <>
-      <SectionTitle title={`Keep at least, on ${last}`} />
-      <Card style={{ gap: 12 }}>
-        <SegmentedButtons
-          value={mode}
-          onValueChange={choose}
-          buttons={[
-            { value: 'start', label: 'Month’s start', disabled: !cf.coversMonth },
-            { value: 'amount', label: 'Fixed amount' },
-          ]}
-        />
-        {mode === 'start' ? (
-          <Text variant="bodyMedium" style={muted(theme)}>
-            {`End the month with the ${hidden ? '₹ ••••' : formatINR(cf.startBalance)} you had when it began, so spending comes out of this month’s income, not your savings.`}
+    <Section title={`Keep at least, on ${last}`}>
+      <SegmentedControl
+        value={mode}
+        onValueChange={choose}
+        buttons={[
+          { value: 'start', label: 'Month’s start', disabled: !cf.coversMonth },
+          { value: 'amount', label: 'Fixed amount' },
+        ]}
+      />
+      {mode === 'start' ? (
+        <Text style={[type.bodySm, { color: p.inkMuted }]}>
+          {`End the month with the ${hidden ? '₹ ••••' : formatINR(cf.startBalance)} you had when it began, so spending comes out of this month’s income, not your savings.`}
+        </Text>
+      ) : (
+        <>
+          <View style={[styles.row, { gap: space.sm }]}>
+            <Field dense label="₹" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} onSubmitEditing={save} style={{ flex: 1 }} />
+            <Button mode="contained" onPress={save}>
+              Save
+            </Button>
+          </View>
+          <Text style={[type.bodySm, { color: p.inkMuted }]}>
+            {cf.coversMonth
+              ? 'For example your emergency money, or what you started with plus what you want to save this month.'
+              : 'Your records start this month, so the opening amount isn’t known. Enter what should be left in the bank, for example your emergency money.'}
           </Text>
-        ) : (
-          <>
-            <View style={[styles.row, { gap: 8 }]}>
-              <TextInput
-                mode="outlined"
-                dense
-                label="₹"
-                keyboardType="decimal-pad"
-                value={amount}
-                onChangeText={setAmount}
-                onSubmitEditing={save}
-                style={{ flex: 1 }}
-              />
-              <Button mode="contained" onPress={save}>
-                Save
-              </Button>
-            </View>
-            <Text variant="bodySmall" style={muted(theme)}>
-              {cf.coversMonth
-                ? 'For example your emergency money, or what you started with plus what you want to save this month.'
-                : 'Your records start this month, so the opening amount isn’t known. Enter what should be left in the bank, for example your emergency money.'}
-            </Text>
-          </>
-        )}
-        {error ? <HelperText type="error">{error}</HelperText> : null}
-      </Card>
-    </>
+        </>
+      )}
+      <Hint error>{error}</Hint>
+    </Section>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return <StatTile label={label} amount={value} compact />;
-}
-
-function Line({
-  label,
-  detail,
-  value,
-  sign,
-  first,
-  total,
-}: {
-  label: string;
-  detail?: string;
-  value: number;
-  sign?: '+' | '-';
-  first?: boolean;
-  total?: boolean;
-}) {
-  const theme = useTheme();
+function Line({ label, detail, value, sign, total }: { label: string; detail?: string; value: number; sign?: '+' | '-'; total?: boolean }) {
+  const p = useTokens();
   return (
-    <View style={[styles.listRow, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}>
-      <View style={{ flex: 1 }}>
-        <Text variant="bodyMedium" style={{ fontWeight: total ? '700' : '500' }}>
-          {label}
-        </Text>
-        {detail ? (
-          <Text variant="bodySmall" style={muted(theme)}>
-            {detail}
-          </Text>
-        ) : null}
+    <View style={styles.listRow}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[total ? type.titleSm : type.body, { color: p.ink }]}>{label}</Text>
+        {detail ? <Text style={[type.bodySm, { color: p.inkMuted }]}>{detail}</Text> : null}
       </View>
       <Money
         value={sign === '-' ? -value : value}
         kind={sign === '+' ? 'income' : sign === '-' ? 'expense' : total ? 'auto' : undefined}
         showPlus={sign === '+'}
-        variant={total ? 'titleMedium' : 'bodyMedium'}
-        style={{ fontWeight: total ? '800' : '600' }}
+        style={[type.amount, total ? { fontSize: 18 } : null, sign || total ? null : { color: p.ink }]}
       />
     </View>
   );
 }
 
-function EventRow({ event, first }: { event: ForecastEvent; first: boolean }) {
-  const theme = useTheme();
-  const t = useTone();
+function EventRow({ event }: { event: ForecastEvent }) {
+  const p = useTokens();
   const icon = event.overdue ? 'alert-circle-outline' : event.amount > 0 ? 'arrow-down-circle-outline' : 'calendar';
-  const color = event.overdue ? t.expense : event.amount > 0 ? t.income : theme.colors.onSurfaceVariant;
+  const color = event.overdue ? p.danger : event.amount > 0 ? p.positive : p.inkMuted;
   return (
-    <View style={[styles.listRow, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}>
-      <Icon name={icon} color={color} />
-      <View style={{ flex: 1 }}>
-        <Text variant="bodyMedium" style={{ fontWeight: '600' }} numberOfLines={1}>
-          {event.name}
-        </Text>
-        <Text variant="bodySmall" style={muted(theme)}>
-          {event.overdue ? 'Overdue: not marked paid' : formatDate(event.date, false)}
-          {event.kind === 'transfer' ? ' · transfer' : ''}
-          {event.ruleId === null ? ' · entered ahead' : ''}
-        </Text>
-      </View>
-      <Money value={event.amount} kind={event.amount > 0 ? 'income' : 'expense'} showPlus variant="bodyMedium" style={{ fontWeight: '600' }} />
-    </View>
+    <ListRow
+      icon={icon}
+      iconColor={color}
+      title={event.name}
+      description={`${event.overdue ? 'Overdue: not marked paid' : formatDate(event.date, false)}${event.kind === 'transfer' ? ' · transfer' : ''}${event.ruleId === null ? ' · entered ahead' : ''}`}
+      right={<Money value={event.amount} kind={event.amount > 0 ? 'income' : 'expense'} showPlus style={type.amount} />}
+    />
   );
 }
 
 /** A short explanation; amounts in it are already masked by the caller when hidden. */
 function Note({ icon, children }: { icon: string; children: string }) {
-  const theme = useTheme();
+  const p = useTokens();
   return (
-    <View style={[styles.row, { gap: 10, alignItems: 'flex-start' }]}>
-      <Icon name={icon} color={theme.colors.onSurfaceVariant} size={20} />
-      <Text variant="bodyMedium" style={[muted(theme), { flex: 1 }]}>
-        {children}
-      </Text>
+    <View style={[styles.row, { gap: space.md, alignItems: 'flex-start' }]}>
+      <Icon name={icon} color={p.inkMuted} size={20} />
+      <Text style={[type.bodySm, { color: p.inkMuted, flex: 1 }]}>{children}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  stats: { flexDirection: 'row', marginTop: 12, gap: 8 },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  icon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 56 },
 });
