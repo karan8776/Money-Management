@@ -22,6 +22,9 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
   when the app is closed. Only bank senders are read, and messages never leave the phone unless you choose **Fix with AI**:
   the AI assistant then suggests the payee, account, category and transfers for the unsure ones (masked numbers, hidden
   balances, shown before sending), and you still check each one before it is added.
+- **Finds your regular payments.** Rent, salary, SIPs, EMIs, electricity and subscriptions already in your transactions
+  are spotted from how often and how much you pay: "You pay ₹649 to Netflix every month. Track it?" One tap makes it a
+  recurring bill (fixed amounts recorded on the day, varying ones as a reminder).
 - **Smarter categories.** Learns from your own choices: rules from your corrections, recent choices for a payee,
   payees with similar names, then well-known Indian merchants. Fills in missing categories in one go.
 - **Add from SMS.** Paste bank, card or UPI messages and they become transactions after a quick check: amount, payee,
@@ -72,6 +75,11 @@ install over USB with `adb install app.apk`. It does not work in Expo Go.
 Build again the same way and install the new APK over the old one; data is kept. Use the **same signing key** every
 time: an APK signed with a different key will not install over the old one, and uninstalling deletes the app's data.
 Make a backup first anyway: More → Backup & export.
+
+Fixes that change only the app's JavaScript (not its native code or version) can be sent without a new build:
+`npx eas-cli@latest update --channel preview` (or `production`). Installed apps of the same version pick it up the
+next time they start. Change the version in `app.json` whenever a build changes native code, so an update is only
+ever sent to builds it works with.
 
 ## First run
 

@@ -5,9 +5,9 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 
 import { SKIP_LABELS } from '@/import/sms';
 import { listAccounts } from '@/repos/setup';
-import { applyAiPicks, previewText, saveCaptured, withAccount, type CaptureItem, type CapturePreview } from '@/repos/sms-capture';
+import { applyAiPicks, applyEdit, previewText, saveCaptured, type CaptureItem, type CapturePreview } from '@/repos/sms-capture';
 import { AiFixCard } from '@/ui/ai-review';
-import { CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
+import { alsoSetNote, CaptureEditDialog, CaptureItemRow } from '@/ui/capture-review';
 import { useStore } from '@/ui/data';
 import { Button, Callout, Field, Hint, ListGroup, ListRow, Section } from '@/ui/kit';
 import { useTokens } from '@/ui/theme';
@@ -163,11 +163,12 @@ export default function AddFromText() {
           item={current}
           onDismiss={() => setEditing(null)}
           onSave={(accountId, patch) => {
-            // A new account, or a guessed one confirmed: other messages with the same card digits get it too.
-            const reassign = accountId !== current.accountId || !current.accountSure;
-            const base = reassign ? withAccount(store, items, current.id, accountId) : items;
-            setItems(base.map((i) => (i.id === current.id ? { ...i, ...patch, include: true } : i)));
+            // Other messages with the same card digits, or from the same payee, get the same choices.
+            const r = applyEdit(store, items, current.id, accountId, patch);
+            setItems(r.items);
             setEditing(null);
+            const note = alsoSetNote(r, current);
+            if (note) show(note);
           }}
         />
       ) : null}

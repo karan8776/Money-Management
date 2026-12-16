@@ -4,8 +4,9 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Frequency, TxKind } from '@/db/schema';
 import { addDays, addMonths, formatDate, today } from '@/domain/dates';
-import { paiseToInput, parseRupeesToPaise } from '@/domain/money';
+import { formatINR, paiseToInput, parseRupeesToPaise } from '@/domain/money';
 import { postDueRecurring, deleteRecurring, listRecurring, saveRecurring } from '@/repos/recurring';
+import { linkPayments, recurringSuggestions, ruleFromSuggestion } from '@/repos/recurring-detect';
 import { DEVICE, listAccounts, listCategories, listMembers } from '@/repos/setup';
 import { rescheduleReminders } from '@/platform/reminders';
 import { useStore } from '@/ui/data';
@@ -28,29 +29,38 @@ const TEMPLATES: { name: string; kind: TxKind; category: string; day?: number }[
 export default function EditRecurring() {
   const store = useStore();
   const p = useTokens();
-  // `name` and `categoryId` prefill a new rule (e.g. from the cash-flow forecast's "add rent as a bill").
-  const { id, loanId, ...prefill } = useLocalSearchParams<{ id?: string; loanId?: string; name?: string; categoryId?: string }>();
+  // `name` and `categoryId` prefill a new rule (e.g. from the cash-flow forecast's "add rent as a bill");
+  // `suggestion` fills in everything from a regular payment found in past transactions.
+  const { id, loanId, suggestion, ...prefill } = useLocalSearchParams<{
+    id?: string;
+    loanId?: string;
+    suggestion?: string;
+    name?: string;
+    categoryId?: string;
+  }>();
   const existing = id ? listRecurring(store).find((r) => r.id === id) : undefined;
+  const [found] = useState(() => (!existing && suggestion ? recurringSuggestions(store, today()).find((x) => x.key === suggestion) : undefined));
+  const from = found ? ruleFromSuggestion(found) : existing;
   const accounts = useMemo(() => listAccounts(store), [store]);
   // Opened from a loan: an EMI transfer into it.
   const loan = !existing && loanId ? accounts.find((a) => a.id === loanId) : undefined;
   const payFrom = accounts.find((a) => a.type === 'bank') ?? accounts.find((a) => a.id !== loanId);
   const members = useMemo(() => listMembers(store), [store]);
 
-  const [name, setName] = useState(existing?.name ?? (loan ? `${loan.name} EMI` : (prefill.name ?? '')));
-  const [kind, setKind] = useState<TxKind>(existing?.kind ?? (loan ? 'transfer' : 'expense'));
-  const [amount, setAmount] = useState(existing ? paiseToInput(existing.amount) : loan?.emi ? paiseToInput(loan.emi) : '');
-  const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? (loan ? null : (prefill.categoryId ?? null)));
+  const [name, setName] = useState(from?.name ?? (loan ? `${loan.name} EMI` : (prefill.name ?? '')));
+  const [kind, setKind] = useState<TxKind>(from?.kind ?? (loan ? 'transfer' : 'expense'));
+  const [amount, setAmount] = useState(from ? paiseToInput(from.amount) : loan?.emi ? paiseToInput(loan.emi) : '');
+  const [categoryId, setCategoryId] = useState<string | null>(from?.categoryId ?? (loan ? null : (prefill.categoryId ?? null)));
   const [accountId, setAccountId] = useState(
-    existing?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '',
+    from?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '',
   );
-  const [toAccountId, setToAccountId] = useState<string | null>(existing?.toAccountId ?? loan?.id ?? null);
-  const [memberId, setMemberId] = useState<string | null>(existing?.memberId ?? store.getDevice(DEVICE.meMemberId));
-  const [frequency, setFrequency] = useState<Frequency>(existing?.frequency ?? 'monthly');
-  const [interval, setEvery] = useState(String(existing?.interval ?? 1));
-  const [nextDate, setNextDate] = useState(existing?.nextDate ?? today());
-  const [autoPost, setAutoPost] = useState(existing?.autoPost ?? true);
-  const [remindDays, setRemindDays] = useState(existing?.remindDaysBefore ?? 1);
+  const [toAccountId, setToAccountId] = useState<string | null>(from?.toAccountId ?? loan?.id ?? null);
+  const [memberId, setMemberId] = useState<string | null>(from ? from.memberId : store.getDevice(DEVICE.meMemberId));
+  const [frequency, setFrequency] = useState<Frequency>(from?.frequency ?? 'monthly');
+  const [interval, setEvery] = useState(String(from?.interval ?? 1));
+  const [nextDate, setNextDate] = useState(from?.nextDate ?? today());
+  const [autoPost, setAutoPost] = useState(from?.autoPost ?? true);
+  const [remindDays, setRemindDays] = useState(from?.remindDaysBefore ?? 1);
   const [active, setActive] = useState(existing?.active ?? true);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,7 +82,7 @@ export default function EditRecurring() {
     const paise = parseRupeesToPaise(amount);
     if (!paise) return setError('Enter an amount.');
     try {
-      saveRecurring(
+      const ruleId = saveRecurring(
         store,
         {
           name,
@@ -82,8 +92,9 @@ export default function EditRecurring() {
           toAccountId: kind === 'transfer' ? toAccountId : null,
           categoryId: kind === 'transfer' ? null : categoryId,
           memberId,
-          merchant: null,
-          note: null,
+          // Kept from the rule (or the payments it was found from), so statements and SMS still match it.
+          merchant: from?.merchant ?? null,
+          note: from?.note ?? null,
           frequency,
           interval: Math.max(1, Number(interval) || 1),
           dayOfMonth: frequency === 'monthly' || frequency === 'yearly' ? Number(nextDate.slice(8)) : null,
@@ -95,6 +106,7 @@ export default function EditRecurring() {
         },
         existing?.id,
       );
+      if (found) linkPayments(store, ruleId, found.paymentIds);
       postDueRecurring(store, today());
       rescheduleReminders(store).catch(() => undefined);
       goBack();
@@ -107,7 +119,19 @@ export default function EditRecurring() {
   return (
     <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: existing ? 'Edit recurring item' : 'New recurring item' }} />
-      {!existing ? (
+      {found ? (
+        <Callout
+          icon="calendar-search"
+          title={`Found from ${found.count} payments`}
+          body={`${[
+            found.merchant ? `${found.kind === 'income' ? 'From' : 'To'} “${found.merchant}”` : null,
+            `${formatDate(found.firstDate)} to ${formatDate(found.lastDate)}`,
+            found.steady ? null : `${formatINR(found.minAmount)}–${formatINR(found.maxAmount)}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')}. Check the details; those payments are linked to this bill when you save.`}
+        />
+      ) : !existing ? (
         <Choices label="Quick start">
           {TEMPLATES.map((tpl) => (
             <Chip key={tpl.name} compact icon="plus" selected={name === tpl.name} onPress={() => applyTemplate(tpl)}>

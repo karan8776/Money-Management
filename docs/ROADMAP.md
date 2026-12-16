@@ -179,7 +179,28 @@ Offline has four weaknesses. Here is how the app handles each:
     merchant), never on a guess from similar payees.
   - Rules sync to the partner's phone; one made from a private account's transaction stays on this phone.
 - **One-tap Wi-Fi sync**: pair once by QR code, then the phones exchange the same encrypted change sets directly over home Wi-Fi.
-- **Subscription & recurring detection**: "You pay ₹649 to Netflix every month. Track it?"
+- **Recurring payment detection** ✅ (built; More → Recurring & bills → "Found in your payments", and an insight):
+  "You pay ₹649 to Netflix every month. Track it?"
+  - Looks at the last ~14 months of transactions not already made by a recurring rule (`src/domain/recurring-detect.ts`).
+    Payments are grouped by payee however the bank spells it (`NETFLIX.COM` = Netflix, reference numbers ignored), by
+    category when there is no merchant (a salary credit), and by the fund or loan for transfers (SIPs, RDs, EMIs).
+    Payments on the same day are added up (rent split into two UPI transfers).
+  - **Cadence** from the gaps: weekly, every 2 weeks, monthly (25–36 days apart, so a salary on the last working day
+    fits), quarterly, every 6 months or yearly. One skipped month in five is allowed. At least 3 payments (4 weekly; 2
+    for 6-monthly and yearly, at the same price). Stops being suggested once it is about 1.5 periods overdue.
+  - **Amount**: *steady* (the same every time, or one price change, shown as "Changed from ₹499") is recorded
+    automatically; *variable* (electricity, within ±50% of the usual) becomes a reminder at the usual amount, so the
+    real figure is entered. A plan hidden among other payments to the same place is found by its price (a ₹299 Airtel
+    pack among other Airtel payments, Amazon Prime among orders).
+  - Groceries, fuel, cabs, food delivery, dining, shopping, travel and gifts are habits, not bills, and are skipped
+    (known subscriptions like Swiggy One still count); so are interest, dividends, cashback and refunds, and transfers
+    other than into investments and loans. Payees an existing rule covers (same payee, same transfer account, or same
+    category at ±30% of the amount, active or paused) are not suggested again.
+  - **Track it** makes the rule in one tap (next date, day of month and frequency from the payments) and **links the past
+    payments** to it, so the cash-flow forecast no longer counts them as day-to-day spending on top of the bill. Tapping
+    the card opens the rule form filled in, to check first. **Not regular** hides the payee, with Undo; synced as
+    `recurringDismiss-<payee>`, or kept on the phone when the payments are in a private account.
+  - The Insights feed (and Home, when it ranks high enough) says how many regular payments aren't set up as bills.
 - **Home-screen widget**: month's spend and a quick-add button.
 - **Receipt scan**: on-device ML Kit text recognition fills in the amount and merchant.
 

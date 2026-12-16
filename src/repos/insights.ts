@@ -20,11 +20,13 @@ import {
   type WeekdayPattern,
 } from '@/domain/patterns';
 import { periodFor, shiftPeriod, type Period } from '@/domain/period';
+import { recurringInsight } from '@/domain/recurring-detect';
 import { monthReview, type MonthReview } from '@/domain/review';
 
 import { budgetViews, listBudgets } from './budgets';
 import { lastMonthSurplus, listGoals } from './goals';
 import { listRecurring } from './recurring';
+import { recurringSuggestions, type Suggestion } from './recurring-detect';
 import { categoryHistory, categoryTotals, merchantTotals, periodTotals, uncategorizedCount } from './reports';
 import { listCategories, monthStartDay } from './setup';
 
@@ -195,10 +197,12 @@ export interface Patterns {
   concentration: Concentration | null;
   creep: Creep | null;
   subscriptions: Subscription[];
+  /** Regular payments with no recurring bill yet. */
+  untrackedRecurring: Suggestion[];
   insights: Insight[];
 }
 
-/** Weekend vs weekday, merchants, lifestyle creep and subscriptions, as of today. */
+/** Weekend vs weekday, merchants, lifestyle creep, subscriptions and untracked bills, as of today. */
 export function patterns(store: Store, todayISO: ISODate): Patterns {
   const from = addDays(todayISO, -PATTERN_DAYS);
   const rows = everydaySpending(store, from, todayISO);
@@ -209,6 +213,8 @@ export function patterns(store: Store, todayISO: ISODate): Patterns {
   const concentration = weekday ? merchantConcentration(rows, PATTERN_DAYS) : null;
   const creep = creepFor(store, todayISO);
   const subs = subscriptions(store, todayISO);
+  const untrackedRecurring = recurringSuggestions(store, todayISO);
+  const found = recurringInsight(untrackedRecurring);
   return {
     from,
     to: todayISO,
@@ -216,7 +222,10 @@ export function patterns(store: Store, todayISO: ISODate): Patterns {
     concentration,
     creep,
     subscriptions: subs,
-    insights: patternInsights({ today: todayISO, weekday, concentration, creep, subscriptions: subs }),
+    untrackedRecurring,
+    insights: [...patternInsights({ today: todayISO, weekday, concentration, creep, subscriptions: subs }), ...(found ? [found] : [])].sort(
+      (a, b) => b.priority - a.priority,
+    ),
   };
 }
 
