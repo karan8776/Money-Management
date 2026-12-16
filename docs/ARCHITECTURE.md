@@ -28,8 +28,8 @@ src/
               category rules and suggestions
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
-  import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing;
-              bank / card / UPI SMS parsing (sms.ts)
+  import/     bank statements: file readers (CSV, .xlsx, .xls, HTML, PDF), column detection, narration parsing;
+              bank / card / UPI SMS parsing (sms.ts); mutual fund CAS from CAMS / KFintech (cas.ts)
   platform/   device glue: secure storage, files/share sheet, reminders, lock, startup tasks, bank SMS reading (sms.ts)
   ui/         tokens, theme, kit/ (buttons, sheets, hero, keypad…), viz/ (charts), haptics, motion, React hooks (useQuery, useStore)
   seed/       default Indian categories and account types
@@ -53,6 +53,13 @@ Investments are accounts of type `investment` (with `invest_kind`, `asset_class`
 `rate_bp`). Their cost is the opening balance plus net transfers; their market value is the latest row in `valuations`
 (id `val-<account>-<date>`) plus every flow after that date. Any account can carry a `goal_id`; a goal's progress is the
 value of its linked accounts plus its `goal_contributions` (money set aside).
+
+A fund imported from a mutual fund CAS is linked to its account by the family setting `casFund:<hash of ISIN and
+folio>` (device_kv for a private account), holding `{ accountId, name, folio, isin, units, value, valueDate, history,
+useHistory }`. `history` is the fund's dated money in and out from detailed statements (`[date, paise]`, investor's side),
+merged statement by statement. When every fund linked to an account has a history and the account has no transfers of
+its own, `useHistory` is set: the opening balance becomes the net amount put in and returns (`investmentFlows`) and 80C
+use those dated flows instead of one opening amount. Otherwise the import only records a valuation.
 
 Loans and cards keep their rate in `rate_bp` and their EMI / monthly payment in `emi`; loans also have `loan_amount`
 and `loan_kind`. What is owed is the account balance. An EMI is stored as two rows: a transfer of the principal into
@@ -121,6 +128,7 @@ Phone-only tables:
    - imported statement rows `imp-<hash of account, date, amount, direction, reference or narration, n-th occurrence>`
    - transactions added from SMS `sms-<hash of bank, last digits, date, amount, direction, reference or message, n-th occurrence>`
    - valuations `val-<account>-<date>`, month-end surplus assignments `gc-<goal>-<period start>`
+   - CAS fund links `casFund:<hash of ISIN and folio>`
    - recurring EMIs into a loan `rec-<rule>-<date>` (principal) and `rec-<rule>-<date>-i` (interest)
 
    Two phones doing the same thing offline therefore converge to one row.
@@ -149,7 +157,7 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 227 unit tests.
+- `npm test`: 392 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
@@ -178,6 +186,11 @@ carries exactly the same change sets.
   - Tax inputs from real data: PPF/tax-saver/NPS contributions with SIPs due by 31 March, premiums by date and person
     (family floaters to the payer, employer cover left out), a joint home loan's interest and principal split with
     EMIs still due, rent, profiles per year carried from last year, the Home nudge (invest vs switch vs set up).
+  - Mutual fund CAS (made-up statements in the CAMS / KFintech layout, AES-locked): SIPs with stamp duty, redemptions
+    in brackets, IDCW paid and reinvested, scheme names over two lines, units held before the period, wrapped closing
+    figures, the summary layout; import creating investments with XIRR from the dated purchases, repeat imports changing
+    nothing, value-only updates for funds with their own transfers, several funds in one account, summary then detailed,
+    later statements joining the history, private links staying on the phone.
   - Goals and valuations syncing to a partner with private valuations kept home; full resend to an older app; changes
     for unknown tables kept.
 - `npm run typecheck`, `npm run lint`.

@@ -20,7 +20,7 @@ Offline has four weaknesses. Here is how the app handles each:
 |---|---|
 | Two phones must agree | Every change is recorded per field with a hybrid clock and merged without conflicts (see [ARCHITECTURE.md](ARCHITECTURE.md)). Each phone is also a live copy of the other. |
 | Lost/broken phone = lost data | Encrypted backup file (save to Drive/email/computer), a "last backup" warning on Home, and a weekly automatic backup inside the app. |
-| No bank feeds or live prices | Bank statements (PDF, Excel or CSV) can be imported, and bank/UPI SMS are read automatically on Android. Investment values are entered or imported. An optional NAV refresh (Phase 3) stays **off by default**. |
+| No bank feeds or live prices | Bank statements (PDF, Excel or CSV) can be imported, and bank/UPI SMS are read automatically on Android. Investment values are entered, or imported from a mutual fund CAS. An optional NAV refresh (Phase 3) stays **off by default**. |
 | No cloud AI by default | Insights are deterministic rules computed on the phone. The one exception is opt-in: the AI assistant can read an unusual statement's column layout with your own key (free Gemini / OpenRouter models work), after showing you the masked sample. On-device AI is optional, for phones that support it (Phase 4). |
 
 ## Phase 1 — MVP ✅ (built)
@@ -112,7 +112,23 @@ Offline has four weaknesses. Here is how the app handles each:
   - Net worth **trend** by month end, a breakdown (bank & cash, investments, property, cards & loans).
   - **Asset allocation** vs a target mix (default 60/30/10 equity/debt/gold, editable) with a rebalancing hint when a class is more than 5 points off.
   - **Maturing soon** list and a reminder a week before an FD/RD/bond matures.
-- Not built yet: CAMS/KFintech CAS import, insurance maturity reminders, the optional AMFI NAV refresh.
+- **Mutual fund CAS import** ✅ (built; More → Import mutual funds, or from Net worth):
+  - Reads the Consolidated Account Statement that CAMS or KFintech emails (every fund house, both RTAs), detailed or
+    summary, and opens it with the password chosen when asking for it. Read on the phone; nothing is uploaded.
+  - Each fund and folio goes to an investment: the one it was linked to before, one whose name matches, a new one
+    (mutual fund, asset class from the scheme name: liquid/debt/gilt… are debt, gold is gold; ELSS marked tax saver),
+    or is skipped. Several funds can share one investment. Fully redeemed funds are skipped unless already linked.
+  - Its **value** is the market value on the statement date. A **detailed** statement also brings every purchase,
+    SIP, stamp duty, redemption and IDCW payout, so the invested amount and **XIRR use the real dates** (reinvested
+    IDCW and bonus units move no money). A summary gives values, and the cost of the units held for a new investment.
+  - An investment whose SIPs are recorded as transfers from the bank only gets its **value** updated, so nothing is
+    counted twice. The review shows what changes for each investment before anything is saved.
+  - Import a new CAS now and then: funds are recognized, and a statement covering only the last few months joins onto
+    the history of earlier ones. Units held before a statement's start date count at their value on that day until a
+    statement "since inception" is imported.
+  - ELSS purchases from a CAS count towards 80C in the tax helper. Links sync to the partner; a private
+    investment's stay on the phone.
+- Not built yet: insurance maturity reminders, the optional AMFI NAV refresh.
 
 ## Phase 2 — Automation (Android)
 

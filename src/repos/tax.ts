@@ -9,6 +9,7 @@ import { upcoming } from '@/domain/recurring';
 import { compareRegimes, type Regime, type TaxComparison, type TaxInput } from '@/domain/tax';
 import { taxRulesFor, type AgeBand, type TaxRules } from '@/domain/tax-rules';
 
+import { casFlowsFor } from './cas-links';
 import { financialYearStart, lastLoanPayment, paidThisFinancialYear } from './debts';
 import { listRecurring } from './recurring';
 import { accountBalances } from './reports';
@@ -220,8 +221,13 @@ function contributions(store: Store, a: Account, s: Scope): { paid: number; due:
         ),
       )
       .get()?.t ?? 0;
-  // The opening amount was invested on the start date.
-  const opening = a.startDate && a.startDate >= s.fy.from && a.startDate < s.fy.to ? Math.max(0, a.openingBalance) : 0;
+  // A fund imported from a CAS: its purchases in the year. Otherwise the opening amount was invested on the start date.
+  const fromCas = casFlowsFor(store, a.id);
+  const opening = fromCas
+    ? fromCas.filter((f) => f.amount < 0 && f.date >= s.fy.from && f.date < s.fy.to).reduce((t, f) => t - f.amount, 0)
+    : a.startDate && a.startDate >= s.fy.from && a.startDate < s.fy.to
+      ? Math.max(0, a.openingBalance)
+      : 0;
   return { paid: paid + opening, due: s.fy.current ? dueByRules(store, s, (r) => r.kind === 'transfer' && r.toAccountId === a.id) : 0 };
 }
 

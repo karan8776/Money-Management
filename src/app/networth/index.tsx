@@ -67,9 +67,14 @@ export default function NetWorth() {
             title="Track your investments"
             body="Add mutual funds, stocks, FDs, PPF, EPF, NPS, gold or property. Update their value now and then to see your returns."
             action={
-              <Button mode="contained" icon="plus" onPress={addInvestment}>
-                Add investment
-              </Button>
+              <View style={{ gap: space.sm, alignSelf: 'stretch' }}>
+                <Button mode="contained" icon="plus" onPress={addInvestment}>
+                  Add investment
+                </Button>
+                <Button mode="tonal" icon="file-chart-outline" onPress={() => router.push('/import/cas')}>
+                  Import mutual funds (CAS)
+                </Button>
+              </View>
             }
           />
         </Section>
@@ -116,6 +121,7 @@ export default function NetWorth() {
             );
           })}
           <ListRow icon="plus" title="Add investment" onPress={addInvestment} />
+          <ListRow icon="file-chart-outline" title="Import mutual funds" description="Update values from a CAMS / KFintech CAS" onPress={() => router.push('/import/cas')} />
         </ListGroup>
       )}
 

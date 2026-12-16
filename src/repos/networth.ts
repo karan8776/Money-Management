@@ -6,6 +6,7 @@ import { allocation, defaultAssetClass, DEFAULT_TARGET, type AllocClass, type Al
 import { addDays, addMonths, daysBetween, monthName, type ISODate } from '@/domain/dates';
 import { xirr, type CashFlow } from '@/domain/xirr';
 
+import { casFlowsFor } from './cas-links';
 import { accountBalances, type AccountBalance } from './reports';
 
 /** Net worth, investments, valuations and returns. Everything is computed on the phone. */
@@ -72,7 +73,10 @@ function investmentFlows(store: Store, a: Account, todayISO: ISODate): CashFlow[
     )
     .all();
   const flows: CashFlow[] = txs.map((t) => ({ date: t.date, amount: t.toAccountId === a.id ? -t.amount : t.amount }));
-  if (a.openingBalance > 0) {
+  // Funds imported from a CAS carry their real dated purchases and redemptions in place of the opening balance.
+  const fromCas = casFlowsFor(store, a.id);
+  if (fromCas) flows.push(...fromCas.filter((f) => f.date <= todayISO));
+  else if (a.openingBalance > 0) {
     const firstVal = store.read
       .select({ d: min(valuations.date) })
       .from(valuations)

@@ -100,7 +100,11 @@ export default function Investment() {
 
       <Section
         title="Update value"
-        footnote="Take it from your fund app, CAS statement, passbook or a jeweller’s rate. Money you add later (SIPs as transfers) is counted on top until the next update."
+        footnote={
+          a.investKind === 'mutual_fund'
+            ? 'Take it from your fund app, or import a CAS from CAMS / KFintech (More → Import mutual funds) to update every fund at once. Money you add later (SIPs as transfers) is counted on top until the next update.'
+            : 'Take it from your fund app, passbook or a jeweller’s rate. Money you add later (SIPs as transfers) is counted on top until the next update.'
+        }
       >
         <View style={[styles.row, { gap: space.sm }]}>
           <Field label="Current value (₹)" keyboardType="decimal-pad" value={value} onChangeText={setValue} style={{ flex: 3 }} />

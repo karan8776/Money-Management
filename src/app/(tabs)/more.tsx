@@ -137,6 +137,7 @@ export default function More() {
           />
           <ListRow icon="message-text-outline" title="Paste a bank message" description="Bank, card or UPI SMS" onPress={go('/import/text')} />
           <ListRow icon="bank-transfer-in" title="Import a statement" description="Excel or CSV from net banking" onPress={go('/import/statement')} />
+          <ListRow icon="file-chart-outline" title="Import mutual funds" description="CAS statement from CAMS or KFintech" onPress={go('/import/cas')} />
           <ListRow
             icon="robot-outline"
             title="AI assistant"
