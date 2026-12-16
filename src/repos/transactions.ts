@@ -59,7 +59,29 @@ export function updateTransaction(store: Store, id: string, input: TxInput): voi
 }
 
 export function deleteTransaction(store: Store, id: string): void {
-  store.remove('transactions', id);
+  store.batch(() => {
+    store.remove('transactions', id);
+    // A loan EMI is stored as two rows: the principal transfer `<id>` and the interest expense `<id>-i`.
+    // They are one payment, so deleting either half deletes the other too.
+    const pair = loanPaymentPair(store, id);
+    if (pair) store.remove('transactions', pair);
+  });
+}
+
+/** The other half of a split loan payment, if `id` is one half and the other is still there. */
+function loanPaymentPair(store: Store, id: string): string | null {
+  const principalId = id.endsWith('-i') ? id.slice(0, -2) : id;
+  const interestId = `${principalId}-i`;
+  const rows = store.read
+    .select({ id: transactions.id, kind: transactions.kind, date: transactions.date, deleted: transactions.deleted })
+    .from(transactions)
+    .where(or(eq(transactions.id, principalId), eq(transactions.id, interestId)))
+    .all();
+  const principal = rows.find((r) => r.id === principalId);
+  const interest = rows.find((r) => r.id === interestId);
+  if (!principal || !interest || principal.kind !== 'transfer' || interest.kind !== 'expense' || principal.date !== interest.date) return null;
+  const other = id === principalId ? interest : principal;
+  return other.deleted ? null : other.id;
 }
 
 export function getTransaction(store: Store, id: string): Transaction | undefined {

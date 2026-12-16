@@ -1,8 +1,8 @@
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 
 import { categories, transactions, type Account, type TxSource } from '@/db/schema';
 import type { Store } from '@/db/store';
-import { addMonths, type ISODate } from '@/domain/dates';
+import { addDays, addMonths, type ISODate } from '@/domain/dates';
 import { amortize, cardMinimum, monthInterest, payoff, type Debt } from '@/domain/loans';
 import { periodFor, shiftPeriod } from '@/domain/period';
 import { newId } from '@/lib/ids';
@@ -240,6 +240,38 @@ function interestFor(store: Store, ids: string[]): Map<string, number> {
     .all();
   for (const r of rows) out.set(r.id.slice(0, -INTEREST_SUFFIX.length), r.amount);
   return out;
+}
+
+/** How close (in days) two EMIs into a loan must be to look like the same one entered twice. */
+const DUPLICATE_WINDOW_DAYS = 20;
+
+/**
+ * An earlier payment into this loan that the one being recorded probably duplicates: for a loan, any
+ * payment within ~20 days (an EMI is monthly, so a second one that close is usually the same EMI again,
+ * e.g. posted by a recurring EMI and then recorded by hand); for a card, the same amount on the same day.
+ * `amount` is the whole payment (principal and interest).
+ */
+export function findDuplicateLoanPayment(store: Store, loan: Account, date: ISODate, amount: number): LoanPayment | null {
+  const card = loan.type === 'credit_card';
+  const window = card ? 0 : DUPLICATE_WINDOW_DAYS;
+  const rows = store.read
+    .select({ id: transactions.id, date: transactions.date, amount: transactions.amount })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.deleted, false),
+        eq(transactions.kind, 'transfer'),
+        eq(transactions.toAccountId, loan.id),
+        gte(transactions.date, addDays(date, -window)),
+        lte(transactions.date, addDays(date, window)),
+      ),
+    )
+    .orderBy(desc(transactions.date))
+    .all();
+  const interest = interestFor(store, rows.map((r) => r.id));
+  const payments = rows.map((r) => ({ id: r.id, date: r.date, principal: r.amount, interest: interest.get(r.id) ?? 0 }));
+  const match = card ? payments.find((x) => x.principal + x.interest === amount) : (payments.find((x) => x.date === date) ?? payments[0]);
+  return match ?? null;
 }
 
 /** 1 April of the financial year that contains `date`. */
