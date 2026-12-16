@@ -10,9 +10,10 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
  * Reads bank messages from the phone's SMS inbox and passes new ones to JavaScript as
- * they arrive. Only messages from alphanumeric sender ids (banks, "VM-HDFCBK") ever
- * leave this module; messages from phone numbers are never read past the sender.
- * Parsing and saving happen in JavaScript, on the phone.
+ * they arrive: to the open app, or (app closed, auto-add on) to a headless JavaScript
+ * task that saves them (SmsTaskService). Only messages from alphanumeric sender ids
+ * (banks, "VM-HDFCBK") ever leave this module; messages from phone numbers are never
+ * read past the sender. Parsing and saving happen in JavaScript, on the phone.
  */
 class SmsInboxModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -34,6 +35,19 @@ class SmsInboxModule : Module() {
         .putString(SmsPrefs.LINK, link)
         .apply()
       if (!enabled || !notify) SmsNotifier.clear(context)
+    }
+
+    /** Auto-add on: messages arriving while the app is closed are saved in the background. */
+    Function("setAutoAdd") { autoAdd: Boolean ->
+      SmsPrefs.get(context).edit().putBoolean(SmsPrefs.AUTO_ADD, autoAdd).apply()
+    }
+
+    /**
+     * From the background task: `added` transactions were saved and `review` messages wait for
+     * a review. `text` describes the latest one; it is left out when amounts are hidden.
+     */
+    Function("notifyCaptured") { added: Int, review: Int, text: String ->
+      SmsNotifier.captured(context, added, review, text)
     }
 
     /** The app is open and has read the inbox: the "detected" notification is done with. */
@@ -135,7 +149,9 @@ internal object SmsPrefs {
   const val NOTIFY = "notify"
   const val HIDE_TEXT = "hideText"
   const val LINK = "link"
+  const val AUTO_ADD = "autoAdd"
   const val COUNT = "count"
+  const val ADDED = "added"
 
   fun get(context: Context) = context.getSharedPreferences("app.familymoney.smsinbox", Context.MODE_PRIVATE)
 }

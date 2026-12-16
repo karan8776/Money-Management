@@ -261,6 +261,8 @@ export function existingTransactionIds(store: Store, ids: string[]): Set<string>
 }
 
 export interface AlreadyEntered {
+  /** The transaction's id (absent for the other message of the same card payment). */
+  id?: string;
   date: ISODate;
   merchant: string | null;
   source: string;
@@ -306,7 +308,7 @@ export function findAlreadyEntered(
       .sort((a, b) => Math.abs(daysBetween(a.date, mv.date)) - Math.abs(daysBetween(b.date, mv.date)))[0];
     if (match) {
       used.add(match.id);
-      out.set(mv.id, { date: match.date, merchant: match.merchant, source: match.source });
+      out.set(mv.id, { id: match.id, date: match.date, merchant: match.merchant, source: match.source });
     }
   }
   return out;

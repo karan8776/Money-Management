@@ -4,6 +4,7 @@ import { makeStore } from '@/test/make-store';
 import { createFamily, listAccounts } from './setup';
 import { previewText, saveCaptured, withAccount } from './sms-capture';
 import {
+  describeAdded,
   enableCapture,
   inboxPreview,
   ingestMessages,
@@ -73,34 +74,80 @@ describe('bank SMS auto-capture', () => {
       [sms(SWIGGY), sms(SWIGGY.replace(/\n/g, ' '), NOW + 1000), sms(OTP), sms('Sent Rs.100 to you for dinner', NOW, '+919876543210')],
       NOW,
     );
-    expect(r.kept).toBe(1);
+    expect(r).toMatchObject({ kept: 1, autoAdded: 1 });
     // Seen again in a later scan: nothing new.
     expect(ingestMessages(s, [sms(SWIGGY)], NOW).kept).toBe(0);
-    expect(pendingCount(s)).toBe(1);
+    expect(listTransactions(s, {}).length).toBe(1);
     expect(messageId(SWIGGY)).toBe(messageId(`  ${SWIGGY.replace(/\n/g, '  ')} `));
   });
 
-  it('adds sure messages automatically and leaves the rest for review', () => {
+  it('adds every new message automatically with its best guess of account and category', () => {
+    const { s, hdfc, card } = family();
+    enableCapture(s, { backfill: 'none', autoAdd: true, notify: true }, NOW - DAY);
+    // ··1234 was never chosen, but HDFC Savings is the only HDFC account: it is used.
+    const r = ingestMessages(s, [sms(SWIGGY, NOW - 3600_000), sms(CARD_SPEND, NOW, 'AD-ICICIT')], NOW);
+    expect(r.kept).toBe(2);
+    expect(r.autoAdded).toBe(2);
+    expect(r.added.map((a) => [a.accountId, a.amount, a.newAccount])).toEqual([
+      [hdfc, 450_00, false],
+      [card, 2_499_00, false],
+    ]);
+    expect(pendingCount(s)).toBe(0);
+    const txs = listTransactions(s, {});
+    expect(txs.find((t) => t.amount === 450_00)).toMatchObject({ accountId: hdfc, kind: 'expense', source: 'sms', date: '2026-12-05' });
+    expect(recentAutoAdded(s, 7, NOW).map((t) => t.id).sort()).toEqual(txs.map((t) => t.id).sort());
+    expect(describeAdded(s, r.added[0])).toMatch(/^₹450(\.00)? to .+ · HDFC Savings/);
+  });
+
+  it('creates an account for digits that match no account, and uses it again next time', () => {
+    const { s } = family();
+    enableCapture(s, { backfill: 'none', autoAdd: true, notify: true }, NOW - DAY);
+    const axis = (amount: string, ref: string) => `Rs.${amount} debited from A/c XX9876 on 06-12-26 to VPA chai@okaxis (UPI Ref No ${ref}). -Axis Bank`;
+    const r = ingestMessages(s, [sms(axis('20.00', '634500000001'), NOW, 'AX-AXISBK')], NOW);
+    expect(r.autoAdded).toBe(1);
+    expect(r.added[0].newAccount).toBe(true);
+    const created = listAccounts(s).find((a) => a.id === r.added[0].accountId)!;
+    expect(created).toMatchObject({ type: 'bank', openingBalance: 0 });
+    expect(created.name).toContain('··9876');
+
+    // A second chai of the same amount (another reference) is a new transaction, on the same account.
+    const again = ingestMessages(s, [sms(axis('20.00', '634500000002'), NOW + 60_000, 'AX-AXISBK')], NOW);
+    expect(again.autoAdded).toBe(1);
+    expect(again.added[0]).toMatchObject({ accountId: created.id, newAccount: false });
+    expect(listAccounts(s).filter((a) => a.name.includes('9876')).length).toBe(1);
+    expect(pendingCount(s)).toBe(0);
+  });
+
+  it('keeps a message that looks like a transaction already entered for review', () => {
     const { s, hdfc } = family();
     enableCapture(s, { backfill: 'none', autoAdd: true, notify: true }, NOW - DAY);
-    ingestMessages(s, [sms(SWIGGY, NOW - 3600_000)], NOW);
-    // The account for ··1234 isn't known yet: review.
-    expect(listTransactions(s, {}).length).toBe(0);
-    const first = inboxPreview(s, '2026-12-06').items;
-    resolveReview(s, withAccount(s, first, first[0].id, hdfc), NOW);
-    expect(pendingCount(s)).toBe(0);
-    expect(listTransactions(s, {}).length).toBe(1);
-
-    // Now ··1234 is known: the next HDFC message is added without a review.
-    const r = ingestMessages(s, [sms(ZOMATO), sms(CARD_SPEND, NOW, 'AD-ICICIT')], NOW);
-    expect(r).toEqual({ kept: 2, autoAdded: 1 });
-    const zomato = listTransactions(s, {}).find((t) => t.merchant?.toLowerCase().includes('zomato'));
-    expect(zomato).toMatchObject({ accountId: hdfc, amount: 320_00, kind: 'expense', source: 'sms', date: '2026-12-06' });
-    expect(zomato?.categoryId).toBeTruthy();
-    expect(recentAutoAdded(s, 7, NOW).map((t) => t.id)).toEqual([zomato!.id]);
-    // The card spend's card was only guessed (no "··5678" chosen before): review.
+    s.insert('transactions', {
+      date: '2026-12-05',
+      amount: 450_00,
+      kind: 'expense',
+      accountId: hdfc,
+      toAccountId: null,
+      categoryId: null,
+      memberId: null,
+      merchant: 'Swiggy order',
+      note: null,
+      isShared: true,
+      source: 'manual',
+      createdAt: new Date(NOW).toISOString(),
+    });
+    expect(ingestMessages(s, [sms(SWIGGY)], NOW)).toMatchObject({ kept: 1, autoAdded: 0 });
     expect(pendingCount(s)).toBe(1);
-    expect(inboxPreview(s, '2026-12-06').items[0].merchant.toLowerCase()).toContain('amazon');
+  });
+
+  it('remembers digits only for accounts it was sure of', () => {
+    const { s, hdfc } = family();
+    enableCapture(s, { backfill: 'none', autoAdd: true, notify: true }, NOW - DAY);
+    ingestMessages(s, [sms(SWIGGY)], NOW);
+    // A second HDFC account: the guess for ··1234 was never remembered, so it isn't sure any more.
+    s.insert('accounts', { name: 'HDFC Salary', type: 'bank', openingBalance: 0, ownerId: null, sort: 5 });
+    const item = previewText(s, ZOMATO, '2026-12-06').items[0];
+    expect(item.accountSure).toBe(false);
+    expect(item.accountId).not.toBe(hdfc);
   });
 
   it('never adds older messages read when turning it on without a review', () => {
@@ -109,7 +156,7 @@ describe('bank SMS auto-capture', () => {
     enableCapture(s, { backfill: '30d', autoAdd: true, notify: true }, NOW);
     expect(scannedTo(s)).toBe(NOW - 30 * DAY);
     const r = ingestMessages(s, [sms(ZOMATO, NOW - 2 * DAY)], NOW);
-    expect(r).toEqual({ kept: 1, autoAdded: 0 });
+    expect(r).toMatchObject({ kept: 1, autoAdded: 0 });
     expect(pendingCount(s)).toBe(1);
   });
 
@@ -153,7 +200,7 @@ describe('bank SMS auto-capture', () => {
     rewindScan(s, '180d', NOW);
     expect(scannedTo(s)).toBe(NOW - 180 * DAY);
     // The same messages read again.
-    expect(ingestMessages(s, [sms(ZOMATO, NOW - DAY), sms(CARD_SPEND, NOW - DAY, 'AX-ICICIT')], NOW)).toEqual({ kept: 0, autoAdded: 0 });
+    expect(ingestMessages(s, [sms(ZOMATO, NOW - DAY), sms(CARD_SPEND, NOW - DAY, 'AX-ICICIT')], NOW)).toEqual({ kept: 0, autoAdded: 0, added: [] });
     expect(listTransactions(s, {}).length).toBe(before);
     expect(pendingCount(s)).toBe(0);
 

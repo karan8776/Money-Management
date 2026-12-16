@@ -27,8 +27,8 @@ import { useToast } from '@/ui/toast';
 import { layout, radius, space, type } from '@/ui/tokens';
 
 /**
- * Bank SMS auto-capture (Android): turn it on, review messages that weren't sure enough
- * to add by themselves, and see what was added automatically.
+ * Bank SMS auto-capture (Android): turn it on, see what was added automatically (and fix
+ * any guess), and review the few messages that couldn't be added by themselves.
  */
 export default function BankSmsScreen() {
   const p = useTokens();
@@ -87,8 +87,8 @@ function Setup() {
 
   const POINTS: [string, string][] = [
     ['bank-outline', 'Reads only messages from banks, cards and UPI apps (senders like VM-HDFCBK). Messages from people are never read.'],
-    ['check-decagram-outline', 'When the amount, account and category are all clear, the transaction is added by itself.'],
-    ['playlist-check', 'Anything unsure waits here for a quick check. OTPs, offers and failed payments are ignored.'],
+    ['check-decagram-outline', 'Each spend or credit is added by itself the moment the SMS arrives, even with the app closed. You get a notification.'],
+    ['playlist-check', 'The account and category are picked for you; tap any entry later to fix it. OTPs, offers and failed payments are ignored.'],
     ['cellphone-lock', 'Everything stays on this phone. Messages are never uploaded or shared, and never synced to your partner.'],
   ];
 
@@ -123,8 +123,8 @@ function Setup() {
       </Section>
 
       <Section title="How it works">
-        <ToggleRow title="Add sure ones automatically" description={autoAddNote(autoAdd)} value={autoAdd} onValueChange={setAutoAdd} />
-        <ToggleRow title="Notify me" description="When a bank SMS arrives while the app is closed" value={notify} onValueChange={setNotify} />
+        <ToggleRow title="Add automatically" description={autoAddNote(autoAdd)} value={autoAdd} onValueChange={setAutoAdd} />
+        <ToggleRow title="Notify me" description={notifyNote(autoAdd)} value={notify} onValueChange={setNotify} />
       </Section>
 
       <View style={{ gap: space.md }}>
@@ -286,8 +286,8 @@ function Inbox() {
                 {`TO REVIEW · ${items.length}`}
               </Text>
               <Text style={[type.bodySm, { color: p.inkMuted }]}>
-                Tap one to change its account, category or payee; the account you pick is remembered, so next time it can be added by itself. Untick
-                any you don’t want.
+                These look like a transaction you already have, so they weren’t added by themselves. Tap one to change it; untick any you don’t
+                want.
               </Text>
             </View>
             <AiFixCard
@@ -318,7 +318,7 @@ function Inbox() {
             title="Nothing to review"
             body={
               settings.autoAdd
-                ? 'Bank messages that are clear are added by themselves; anything unsure shows up here.'
+                ? 'Bank messages are added by themselves as they arrive; only possible duplicates show up here.'
                 : 'New bank messages show up here for you to add.'
             }
           />
@@ -348,7 +348,9 @@ function Inbox() {
                 );
               })}
             </ListGroup>
-            <Text style={[type.bodySm, styles.footnote, { color: p.inkMuted }]}>Tap one to fix or delete it.</Text>
+            <Text style={[type.bodySm, styles.footnote, { color: p.inkMuted }]}>
+              The account and category were picked for you. Tap one to fix or delete it.
+            </Text>
           </View>
         ) : null}
 
@@ -362,20 +364,16 @@ function Inbox() {
           />
           <ListRow
             icon="lightning-bolt-outline"
-            title="Add sure ones automatically"
+            title="Add automatically"
             description={autoAddNote(settings.autoAdd)}
             right={
-              <Toggle
-                value={settings.autoAdd}
-                onValueChange={(v) => setSetting(SMS_DEVICE.autoAdd, v)}
-                accessibilityLabel="Add sure ones automatically"
-              />
+              <Toggle value={settings.autoAdd} onValueChange={(v) => setSetting(SMS_DEVICE.autoAdd, v)} accessibilityLabel="Add automatically" />
             }
           />
           <ListRow
             icon="bell-outline"
             title="Notify me"
-            description="When a bank SMS arrives while the app is closed"
+            description={notifyNote(settings.autoAdd)}
             right={<Toggle value={settings.notify} onValueChange={(v) => setSetting(SMS_DEVICE.notify, v)} accessibilityLabel="Notify me" />}
           />
           <ListRow
@@ -433,7 +431,11 @@ function Inbox() {
 
 /** What the auto-add switch does in its current position. */
 function autoAddNote(on: boolean): string {
-  return on ? 'On: clear messages are added by themselves; unsure ones wait here' : 'Off: every message waits for your review';
+  return on ? 'On: every bank transaction is added as soon as the SMS arrives, even with the app closed' : 'Off: every message waits for your review';
+}
+
+function notifyNote(autoAdd: boolean): string {
+  return autoAdd ? 'When a transaction is added while the app is closed' : 'When a bank SMS arrives while the app is closed';
 }
 
 function resyncNote(r: ScanResult): string {

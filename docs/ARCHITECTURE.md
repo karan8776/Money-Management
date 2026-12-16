@@ -36,7 +36,7 @@ src/
 drizzle/      generated SQL migrations
 modules/
   sms-inbox/  local Expo module (Kotlin, Android only): reads the SMS inbox, passes new SMS to JS while the app is
-              open, and posts a "tap to review" notification for bank SMS that arrive while it is closed
+              open, and hands bank SMS that arrive while it is closed to a headless JS task that saves them
 ```
 
 `domain/`, `db/`, `repos/`, `sync/` and `backup/` do not import React Native, so they are unit-tested on Node.
@@ -102,12 +102,21 @@ Phone-only tables:
    comes to the front, and takes new SMS live while the app is open.
 2. `repos/sms-inbox.ts` keeps the ones `parseBankMessage` reads as transactions and runs them through the same review
    as pasted text (`previewMessages`). A message without a date of its own gets the day it arrived.
-3. With "add sure ones automatically" on, a message is added without a review when the parse is complete, its account
-   was chosen for those digits before (or is named with them), it has a category (or the other account of a transfer),
-   and it is not a transaction already entered (`isSure`). Messages from before auto-capture was turned on always wait
-   for a review, so an opening balance that already includes them isn't counted twice.
-4. When the app is closed, a manifest receiver posts one notification for bank transactions; tapping it opens
-   `familymoney://sms`. With "hide amounts" on, the notification doesn't show the message.
+3. With "add automatically" on, every new transaction message is added without a review, with the app's best guess:
+   the account remembered or named for its digits, else the only account of its bank and type (never one named for
+   another bank), else an account created for its bank and digits ("Axis Bank ··9876", opening balance 0), which later
+   messages then match by name. The category is the suggested one, or none. Digits are remembered only for accounts
+   the app was sure of, so a guess never sticks. A message that looks like a transaction already entered (same account
+   and amount within 3 days) waits for a review, unless the match is another bank SMS with a different UPI/IMPS
+   reference (two ₹20 tea payments). Messages from before auto-capture was turned on always wait for a review, so an
+   opening balance that already includes them isn't counted twice.
+4. When the app is closed, the manifest receiver starts `SmsTaskService`, a React Native `HeadlessJsTaskService`.
+   React Native runs the task registered in `src/platform/sms-task.ts` (imported by the entry point, `index.ts`) with
+   no screen: it opens the database (`openStore`, shared with the screens if they are running), saves the message
+   and posts one "added from bank SMS" notification (counts add up until the app is opened). Android lets an app that
+   has just received an SMS start a service. If the service can't start, or auto-add is off, the receiver posts a
+   "tap to review" notification instead and the app reads the message from the inbox when it opens. Tapping either
+   opens `familymoney://sms`. With "hide amounts" on, notifications don't show the message or amount.
 
 ## Sync design
 

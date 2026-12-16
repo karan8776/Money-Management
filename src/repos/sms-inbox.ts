@@ -1,18 +1,22 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { and, count, desc, eq, gte, inArray, lt, ne } from 'drizzle-orm';
 
-import { smsInbox, transactions, type SmsInboxRow, type Transaction } from '@/db/schema';
+import { smsInbox, transactions, type AccountType, type SmsInboxRow, type Transaction } from '@/db/schema';
 import type { Store } from '@/db/store';
 import { toISODate, today, type ISODate } from '@/domain/dates';
-import { parseBankMessage } from '@/import/sms';
+import { formatINR } from '@/domain/money';
+import { parseBankMessage, type BankMessage } from '@/import/sms';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
-import { isSure, previewMessages, saveCaptured, type CaptureItem, type CapturePreview } from './sms-capture';
+import { DEVICE, listAccounts, listCategories } from './setup';
+import { previewMessages, saveCaptured, type CaptureItem, type CapturePreview } from './sms-capture';
 
 /**
  * Bank SMS auto-capture (Android). Messages read from the phone's SMS inbox, or caught
- * as they arrive, are kept here (phone-only, never synced). Ones that are sure (see
- * `isSure`) become transactions straight away; the rest wait in a review list.
+ * as they arrive (also while the app is closed), are kept here (phone-only, never synced).
+ * With auto-add on, every new transaction message becomes a transaction straight away,
+ * with the app's best guess of account and category (an account is created for card or
+ * account digits it has never seen); only possible duplicates wait in a review list.
  * Messages from before auto-capture was turned on are never added without a review.
  */
 
@@ -28,7 +32,7 @@ export interface RawSms {
 export const SMS_DEVICE = {
   /** '1' = on. */
   enabled: 'smsCaptureEnabled',
-  /** '0' = send everything to review. */
+  /** '0' = send everything to review; otherwise every new transaction message is added by itself. */
   autoAdd: 'smsAutoAdd',
   /** '0' = no notification when a bank SMS arrives while the app is closed. */
   notify: 'smsNotify',
@@ -115,12 +119,29 @@ export interface IngestResult {
   kept: number;
   /** Of those, added as transactions without a review. */
   autoAdded: number;
+  /** The transactions added without a review (for a notification), in message order. */
+  added: AutoAdded[];
 }
 
+/** A transaction added from an SMS without a review. */
+export interface AutoAdded {
+  id: string;
+  amount: number;
+  direction: BankMessage['direction'];
+  merchant: string;
+  accountId: string;
+  categoryId: string | null;
+  kind: CaptureItem['kind'];
+  /** The account was created for this message (digits never seen before). */
+  newAccount: boolean;
+}
+
+const NOTHING: IngestResult = { kept: 0, autoAdded: 0, added: [] };
+
 /**
- * Keeps the bank messages among `messages` (others are dropped and never stored) and
- * adds the sure ones as transactions when auto-add is on. Safe to call with messages
- * seen before.
+ * Keeps the bank messages among `messages` (others are dropped and never stored) and,
+ * when auto-add is on, adds the new ones received since auto-capture was turned on as
+ * transactions. Safe to call with messages seen before.
  */
 export function ingestMessages(store: Store, messages: RawSms[], now = Date.now()): IngestResult {
   const fresh = new Map<string, RawSms>();
@@ -131,7 +152,7 @@ export function ingestMessages(store: Store, messages: RawSms[], now = Date.now(
     const id = messageId(body);
     if (!fresh.has(id)) fresh.set(id, { sender: m.sender.trim(), body, receivedAt: m.receivedAt });
   }
-  if (!fresh.size) return { kept: 0, autoAdded: 0 };
+  if (!fresh.size) return NOTHING;
 
   const ids = [...fresh.keys()];
   const known = new Set<string>();
@@ -139,9 +160,9 @@ export function ingestMessages(store: Store, messages: RawSms[], now = Date.now(
     for (const r of store.read.select({ id: smsInbox.id }).from(smsInbox).where(inArray(smsInbox.id, ids.slice(i, i + 500))).all()) known.add(r.id);
   }
   const rows = [...fresh].filter(([id]) => !known.has(id)).map(([id, m]) => ({ id, ...m, status: 'pending' as const, txId: null, updatedAt: now }));
-  if (!rows.length) return { kept: 0, autoAdded: 0 };
+  if (!rows.length) return NOTHING;
 
-  let autoAdded = 0;
+  let added: AutoAdded[] = [];
   store.batch(() => {
     store.writePhoneOnly((db) => {
       for (let i = 0; i < rows.length; i += 100) db.insert(smsInbox).values(rows.slice(i, i + 100)).onConflictDoNothing().run();
@@ -149,10 +170,10 @@ export function ingestMessages(store: Store, messages: RawSms[], now = Date.now(
     const { autoAdd } = captureSettings(store);
     const since = Number(store.getDevice(SMS_DEVICE.enabledAt) ?? now);
     const live = rows.filter((r) => r.receivedAt >= since);
-    if (autoAdd && live.length) autoAdded = autoAddSure(store, live, now);
+    if (autoAdd && live.length) added = autoAddAll(store, live, now);
     forgetOld(store, now);
   });
-  return { kept: rows.length, autoAdded };
+  return { kept: rows.length, autoAdded: added.length, added };
 }
 
 function inputsFor(rows: Pick<SmsInboxRow, 'id' | 'body' | 'receivedAt'>[]) {
@@ -171,17 +192,99 @@ function setStatus(store: Store, ids: string[], status: SmsInboxRow['status'], n
   });
 }
 
-/** Adds the sure ones among these messages; messages that are already transactions are resolved too. */
-function autoAddSure(store: Store, rows: Pick<SmsInboxRow, 'id' | 'body' | 'receivedAt'>[], now: number): number {
-  const { items } = previewMessages(store, inputsFor(rows), toISODate(new Date(now)));
-  const sure = items.filter(isSure);
-  const added = saveCaptured(store, sure);
-  const tx = new Map(sure.map((i) => [i.key!, i.id]));
+/**
+ * Adds these messages as transactions with the app's best guesses: the account matched (or
+ * guessed) for the message, else one created for its bank and digits; the suggested category,
+ * if any. Messages that look like a transaction already entered stay for a review; ones that
+ * already are a transaction (the partner's phone or a paste added this same message) are resolved.
+ */
+function autoAddAll(store: Store, rows: Pick<SmsInboxRow, 'id' | 'body' | 'receivedAt'>[], now: number): AutoAdded[] {
+  const on = toISODate(new Date(now));
+  let { items } = previewMessages(store, inputsFor(rows), on);
+  const created = new Set<string>();
+  const unmatched = items.filter((i) => i.status === 'new' && !i.accountId);
+  if (unmatched.length) {
+    for (const i of unmatched) {
+      const { id, isNew } = accountFor(store, i.message);
+      if (isNew) created.add(id);
+    }
+    // Read again: the new accounts are named with their digits, so they now match.
+    items = previewMessages(store, inputsFor(rows), on).items;
+  }
+
+  items = items.map((i) => (i.status === 'duplicate' && notSameAs(store, i) ? { ...i, status: 'new' as const, include: true, duplicateOf: undefined } : i));
+  const add = items.filter((i) => i.status === 'new' && i.accountId && i.key);
+  saveCaptured(store, add, { rememberGuesses: false });
+  const tx = new Map(add.map((i) => [i.key!, i.id]));
   setStatus(store, [...tx.keys()], 'auto', now, tx);
-  // Already a transaction (the partner's phone or a paste added this same message).
   const before = items.filter((i) => i.status === 'added' && i.key);
   setStatus(store, before.map((i) => i.key!), 'added', now, new Map(before.map((i) => [i.key!, i.id])));
-  return added;
+
+  return add.map((i) => ({
+    id: i.id,
+    amount: i.message.amount,
+    direction: i.message.direction,
+    merchant: i.merchant,
+    accountId: i.accountId!,
+    categoryId: i.kind === 'transfer' && i.counterAccountId ? null : i.categoryId,
+    kind: i.kind === 'transfer' && !i.counterAccountId ? (i.message.direction === 'debit' ? 'expense' : 'income') : i.kind,
+    newAccount: created.has(i.accountId!),
+  }));
+}
+
+/**
+ * A message flagged as a possible duplicate only because another bank SMS of the same amount was
+ * added a few days around it (two ₹20 tea payments): both carry a reference and they differ.
+ */
+function notSameAs(store: Store, item: CaptureItem): boolean {
+  const ref = item.message.reference;
+  const other = item.duplicateOf;
+  if (!ref || !other?.id || other.source !== 'sms') return false;
+  const row = store.read.select({ body: smsInbox.body }).from(smsInbox).where(eq(smsInbox.txId, other.id)).get();
+  if (!row) return false;
+  const parsed = parseBankMessage(row.body);
+  return parsed.ok && !!parsed.message.reference && parsed.message.reference !== ref;
+}
+
+/** One line about a transaction added from an SMS, for a notification: "₹450.00 to Swiggy · HDFC Savings · Food". */
+export function describeAdded(store: Store, a: AutoAdded): string {
+  const account = listAccounts(store, true).find((x) => x.id === a.accountId)?.name;
+  const category = a.categoryId ? listCategories(store).find((c) => c.id === a.categoryId)?.name : undefined;
+  const payee = a.merchant.trim();
+  const head = `${formatINR(a.amount)} ${a.direction === 'debit' ? (payee ? `to ${payee}` : 'spent') : payee ? `from ${payee}` : 'received'}`;
+  return [head, account ? `${account}${a.newAccount ? ' (new account)' : ''}` : '', category ?? ''].filter(Boolean).join(' · ');
+}
+
+/** The account type a message's instrument suggests, for an account created for it. */
+function newAccountType(m: BankMessage): AccountType {
+  if (m.instrument === 'credit_card') return 'credit_card';
+  if (m.instrument === 'wallet') return 'wallet';
+  return 'bank';
+}
+
+/** The name an account created for a message gets: its bank and digits, e.g. "HDFC Bank ··1234". */
+export function newAccountName(m: BankMessage): string {
+  const bank = m.bank.trim();
+  const card = m.instrument === 'credit_card' || m.instrument === 'debit_card' || m.instrument === 'card';
+  const what = m.instrument === 'wallet' ? 'Wallet' : card ? 'Card' : bank ? '' : 'Bank account';
+  const base = [bank, what].filter(Boolean).join(' ');
+  return m.last4 ? `${base} ··${m.last4}` : base;
+}
+
+/** The account a message with no matching account goes to: one made for its bank and digits before, or a new one. */
+function accountFor(store: Store, m: BankMessage): { id: string; isNew: boolean } {
+  const name = newAccountName(m);
+  const type = newAccountType(m);
+  const existing = listAccounts(store).find((a) => a.type === type && a.name.toLowerCase() === name.toLowerCase());
+  if (existing) return { id: existing.id, isNew: false };
+  const id = store.insert('accounts', {
+    name,
+    type,
+    openingBalance: 0,
+    ownerId: store.getDevice(DEVICE.meMemberId) ?? null,
+    sort: 1000,
+  });
+  return { id, isNew: true };
 }
 
 function forgetOld(store: Store, now: number) {

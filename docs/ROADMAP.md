@@ -155,11 +155,12 @@ Offline has four weaknesses. Here is how the app handles each:
 - **Bank / UPI / card SMS auto-capture** ✅ (built; More → Bank SMS auto-capture, Android app only):
   - A local Kotlin Expo module (`modules/sms-inbox`) reads new SMS and, when turning it on, optionally the last 30 days or
     6 months. Only bank senders (alphanumeric ids like VM-HDFCBK) are read; messages from people never are.
-  - **Sure messages are added by themselves** (all parts read, account known for those digits, category found, not a
-    duplicate); the rest wait in a **review list**. Older messages read at setup always wait for a review. Can be
-    switched to "review everything".
-  - A notification when a bank SMS arrives while the app is closed (the text is hidden when "hide amounts" is on); a
-    note in the app when one arrives while it is open; a "to review" card on Home.
+  - **Every new transaction is added by itself** as soon as the SMS arrives, **even with the app closed** (a headless
+    background task), with the best-guess account and category; an account is created for card or account digits
+    never seen before. Only possible duplicates wait in a **review list**. Older messages read at setup always wait
+    for a review. Can be switched to "review everything".
+  - An "added from bank SMS" notification when one is saved while the app is closed (the text is hidden when "hide
+    amounts" is on); a note in the app when one arrives while it is open; a "to review" card on Home.
   - Everything stays on the phone: SMS text is kept only in a phone-only table, never synced or backed up.
 - **Smarter categorization** ✅ (built; More → Category rules):
   - A category is suggested from, in order: **your rules**, **what you chose for that payee before** (recent choices

@@ -1,7 +1,7 @@
 {
   "name": "family-money-manager",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/bricolage-grotesque": "^0.4.2",
     "@expo-google-fonts/inter": "^0.4.3",

@@ -5,6 +5,7 @@ import { accounts, type Account, type TxKind } from '@/db/schema';
 import type { Store } from '@/db/store';
 import { addDays, daysBetween, today, type ISODate } from '@/domain/dates';
 import type { AiPick } from '@/import/ai-sms';
+import { guessBank } from '@/import/categorize';
 import { parseBankMessage, splitMessages, type BankMessage, type Instrument, type SkipReason } from '@/import/sms';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
@@ -92,7 +93,13 @@ export function matchAccount(store: Store, m: BankMessage, accs: Account[] = lis
   const word = m.bank.split(' ')[0].toLowerCase();
   const ofBank = word ? ofType.filter((a) => a.name.toLowerCase().includes(word)) : [];
   if (ofBank.length === 1) return { accountId: ofBank[0].id, sure: false };
-  if (!ofBank.length && ofType.length === 1) return { accountId: ofType[0].id, sure: false };
+  // The only account of its type, unless that account is named for another bank ("HDFC Savings" for an Axis message).
+  const otherBank = (name: string) => {
+    const named = guessBank(name);
+    return !!named && !!m.bank && named !== m.bank;
+  };
+  const fallback = ofType.filter((a) => !otherBank(a.name));
+  if (!ofBank.length && fallback.length === 1) return { accountId: fallback[0].id, sure: false };
   return { accountId: null, sure: false };
 }
 
@@ -321,8 +328,12 @@ function checkDuplicates(store: Store, items: CaptureItem[]): CaptureItem[] {
   return out;
 }
 
-/** Saves the included messages as transactions and remembers which account each set of digits belongs to. */
-export function saveCaptured(store: Store, items: CaptureItem[]): number {
+/**
+ * Saves the included messages as transactions and remembers which account each set of digits belongs to
+ * (with `rememberGuesses: false`, only accounts that were sure, not ones the app guessed).
+ */
+export function saveCaptured(store: Store, items: CaptureItem[], opts: { rememberGuesses?: boolean } = {}): number {
+  const rememberGuesses = opts.rememberGuesses ?? true;
   const accs = new Map(listAccounts(store, true).map((a) => [a.id, a]));
   const me = store.getDevice(DEVICE.meMemberId);
   const now = new Date().toISOString();
@@ -355,7 +366,7 @@ export function saveCaptured(store: Store, items: CaptureItem[]): number {
       if (kind !== 'transfer') {
         corrections.push({ merchant: item.merchant, kind, categoryId: item.categoryId, suggestedCategoryId: item.suggestedCategoryId, accountId: account.id });
       }
-      if (item.message.last4) {
+      if (item.message.last4 && (rememberGuesses || item.accountSure)) {
         // A private account's digits stay on this phone; a shared one's are synced so the partner's phone knows too.
         const key = digitsKey(item.message);
         if (account.isPrivate) store.setDevice(key, account.id);
