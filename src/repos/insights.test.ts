@@ -8,6 +8,7 @@ import { buildDashboard } from './dashboard';
 import { saveGoal } from './goals';
 import { clearSubscriptionReview, everydaySpending, insightsFeed, patterns, reviewSubscription, subscriptions } from './insights';
 import { listRecurring, saveRecurring } from './recurring';
+import { trackSuggestion } from './recurring-detect';
 import { createFamily, familyId, listAccounts } from './setup';
 import { addTransaction } from './transactions';
 
@@ -134,5 +135,18 @@ describe('insights feed', () => {
     clearSubscriptionReview(s, after.hotstar);
     expect(listRecurring(s)[0].active).toBe(true);
     expect(subscriptions(s, TODAY).find((x) => x.key === 'hotstar')?.status).toBe('active');
+  });
+
+  it('points out regular payments with no recurring bill, until they are tracked', () => {
+    const { s, bank } = family();
+    sixMonths(s, bank);
+    const p = patterns(s, TODAY);
+    // Groceries, dining and shopping are habits, not bills.
+    expect(p.untrackedRecurring.map((x) => x.name).sort()).toEqual(['Landlord', 'Netflix', 'SIP', 'Salary']);
+    expect(p.insights.find((i) => i.id === 'recurring-found')?.title).toBe('4 regular payments aren’t set up as bills');
+    expect(buildDashboard(s, TODAY).insights.some((i) => i.id === 'recurring-found')).toBe(true);
+
+    for (const x of p.untrackedRecurring) trackSuggestion(s, x, TODAY);
+    expect(patterns(s, TODAY).insights.some((i) => i.id === 'recurring-found')).toBe(false);
   });
 });

@@ -303,8 +303,13 @@ export function looksLikeSubscription(name: string | null | undefined): boolean 
   return KNOWN_SUBSCRIPTIONS.some(([frag]) => n.includes(frag));
 }
 
+/** The service's proper name for a key from `subscriptionKey` ("netflix" → "Netflix"), if it is a known one. */
+export function subscriptionName(key: string): string | null {
+  return KNOWN_SUBSCRIPTIONS.find(([, k]) => k === key)?.[2] ?? null;
+}
+
 function displayName(key: string, fallback: string): string {
-  return KNOWN_SUBSCRIPTIONS.find(([, k]) => k === key)?.[2] ?? fallback;
+  return subscriptionName(key) ?? fallback;
 }
 
 export interface SubCharge {
