@@ -76,6 +76,11 @@ Build again the same way and install the new APK over the old one; data is kept.
 time: an APK signed with a different key will not install over the old one, and uninstalling deletes the app's data.
 Make a backup first anyway: More → Backup & export.
 
+Fixes that change only the app's JavaScript (not its native code or version) can be sent without a new build:
+`npx eas-cli@latest update --channel preview` (or `production`). Installed apps of the same version pick it up the
+next time they start. Change the version in `app.json` whenever a build changes native code, so an update is only
+ever sent to builds it works with.
+
 ## First run
 
 1. **Phone 1:** "Start a new family". Enter both names, the day your month starts (e.g. salary day), your accounts, and
