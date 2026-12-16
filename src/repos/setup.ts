@@ -34,6 +34,10 @@ export const DEVICE = {
   remindersEnabled: 'remindersEnabled',
   /** Start of the month whose review was last opened on this phone. */
   reviewSeen: 'reviewSeen',
+  /** Appearance: 'system' (default), 'light' or 'dark'. */
+  themeMode: 'themeMode',
+  /** Haptic feedback: on unless '0'. */
+  haptics: 'haptics',
 } as const;
 
 /** Creates the family on the first phone: members, categories, accounts and settings. */

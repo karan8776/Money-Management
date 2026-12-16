@@ -1,7 +1,6 @@
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Snackbar, Text, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { importTransactionsCsv, transactionsToCsv } from '@/backup/csv';
 import { utf8Decode } from '@/lib/bytes';
@@ -9,24 +8,27 @@ import { pickFile, shareFile, timestampForFile } from '@/platform/files';
 import { daysSinceBackup } from '@/platform/startup';
 import { DEVICE } from '@/repos/setup';
 import { buildBackup, deviceName, importFile } from '@/sync/family-sync';
-import { Card, Icon, muted } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
+import { Button, IconTile, ListGroup, ListRow } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { useToast } from '@/ui/toast';
+import { layout, radius, space, type } from '@/ui/tokens';
 import { useFamilyKey } from '@/ui/use-family-key';
 
 export default function BackupScreen() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const days = useQuery(daysSinceBackup);
   const { withKey, dialog } = useFamilyKey();
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const { show, toast } = useToast({ duration: 6000 });
 
   const run = (name: string, fn: () => Promise<void>) => async () => {
     setBusy(name);
     try {
       await fn();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
+      show(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -37,7 +39,7 @@ export default function BackupScreen() {
       const bytes = await buildBackup(store, { deviceName: deviceName(store), key });
       await shareFile(`family-money-backup-${timestampForFile()}.fmbackup`, bytes, 'application/octet-stream', 'Save your backup');
       store.setDevice(DEVICE.lastBackupAt, String(Date.now()));
-      setMessage('Backup created. Keep it somewhere other than this phone.');
+      show('Backup created. Keep it somewhere other than this phone.');
     }),
   );
 
@@ -46,7 +48,7 @@ export default function BackupScreen() {
     if (!file) return;
     await withKey((key) => {
       const r = importFile(store, file.bytes, key);
-      setMessage(`Restored ${r.rows} items from ${r.from}. Nothing on this phone was deleted.`);
+      show(`Restored ${r.rows} items from ${r.from}. Nothing on this phone was deleted.`);
     });
   });
 
@@ -58,78 +60,79 @@ export default function BackupScreen() {
     const file = await pickFile();
     if (!file) return;
     const r = importTransactionsCsv(store, utf8Decode(file.bytes));
-    setMessage(
+    show(
       `Imported ${r.imported}, skipped ${r.skippedDuplicates} duplicates${r.errors.length ? `, ${r.errors.length} rows had errors (first: line ${r.errors[0].line}: ${r.errors[0].message})` : ''}.`,
     );
   });
 
+  const stale = days === null || days > 30;
+  const status = days === null ? 'Not backed up yet' : days === 0 ? 'Backed up today' : `Backed up ${days} ${days === 1 ? 'day' : 'days'} ago`;
+
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: 'Backup & export' }} />
       <ScrollView contentContainerStyle={styles.screen}>
-        <Card style={{ gap: 12 }}>
-          <View style={styles.row}>
-            <Icon name="shield-check-outline" color={theme.colors.primary} size={28} />
-            <View style={{ flex: 1 }}>
-              <Text variant="titleMedium" style={{ fontWeight: '700' }}>
-                Encrypted backup
-              </Text>
-              <Text variant="bodySmall" style={muted(theme)}>
-                {days === null ? 'Never backed up' : `Last backup ${days === 0 ? 'today' : `${days} days ago`}`}
-              </Text>
+        <View style={[styles.card, { backgroundColor: p.surface, borderColor: p.hairline }]}>
+          <View style={styles.head}>
+            <IconTile icon={stale ? 'backup-restore' : 'cloud-check-outline'} size={48} tone={stale ? 'warning' : undefined} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[type.overline, { color: p.inkMuted }]}>ENCRYPTED BACKUP</Text>
+              <Text style={[type.title, { color: stale ? p.warning : p.ink }]}>{status}</Text>
             </View>
           </View>
-          <Text variant="bodyMedium" style={muted(theme)}>
-            One file with everything, including private accounts, locked with your family passphrase. Save it to Google Drive, email
-            it to yourself, or copy it to a computer. Do this at least once a month.
+          <Text style={[type.body, { color: p.inkMuted }]}>
+            One file with everything, including private accounts, locked with your family passphrase. Save it to Google Drive, email it to yourself,
+            or copy it to a computer. Do this at least once a month.
           </Text>
-          <Button mode="contained" icon="cloud-upload-outline" onPress={backup} loading={busy === 'backup'} disabled={!!busy} contentStyle={styles.btn}>
-            Save backup
-          </Button>
-          <Button mode="outlined" icon="backup-restore" onPress={restore} loading={busy === 'restore'} disabled={!!busy} contentStyle={styles.btn}>
-            Restore from backup
-          </Button>
-          <Text variant="bodySmall" style={muted(theme)}>
-            Restoring merges the backup into what is on this phone; it never deletes anything. The app also keeps a weekly automatic
-            backup inside its own storage.
-          </Text>
-        </Card>
-
-        <Card style={{ gap: 12 }}>
-          <View style={styles.row}>
-            <Icon name="file-delimited-outline" color={theme.colors.primary} size={28} />
-            <Text variant="titleMedium" style={{ fontWeight: '700', flex: 1 }}>
-              Spreadsheet (CSV)
-            </Text>
+          <View style={styles.actions}>
+            <Button mode="contained" icon="cloud-upload-outline" onPress={backup} loading={busy === 'backup'} disabled={!!busy} style={styles.grow}>
+              Save backup
+            </Button>
+            <Button mode="tonal" icon="backup-restore" onPress={restore} loading={busy === 'restore'} disabled={!!busy} style={styles.grow}>
+              Restore
+            </Button>
           </View>
-          <Text variant="bodyMedium" style={muted(theme)}>
-            Export every transaction to open in Excel or Google Sheets. You can also import a CSV in the same format: same columns,
-            dates as YYYY-MM-DD. Rows already in the app are skipped.
+          <Text style={[type.bodySm, { color: p.inkMuted }]}>
+            Restoring merges the backup into what is on this phone; it never deletes anything. The app also keeps a weekly automatic backup inside its
+            own storage.
           </Text>
-          <Button mode="outlined" icon="file-export-outline" onPress={exportCsv} loading={busy === 'csv'} disabled={!!busy} contentStyle={styles.btn}>
-            Export CSV
-          </Button>
-          <Button mode="outlined" icon="file-import-outline" onPress={importCsv} loading={busy === 'import'} disabled={!!busy} contentStyle={styles.btn}>
-            Import CSV
-          </Button>
-          <Button mode="text" icon="bank-transfer-in" onPress={() => router.push('/import/statement')} disabled={!!busy}>
-            Import a bank statement instead
-          </Button>
-          <Text variant="bodySmall" style={muted(theme)}>
-            Columns: Date, Type (expense / income / transfer), Amount, Category, Account, To account, Paid by, Merchant, Note, Shared.
-          </Text>
-        </Card>
+        </View>
+
+        <ListGroup title="Spreadsheet (CSV)">
+          <ListRow
+            icon="file-export-outline"
+            title="Export transactions"
+            description="Every transaction, for Excel or Google Sheets"
+            onPress={busy ? undefined : exportCsv}
+          />
+          <ListRow
+            icon="file-import-outline"
+            title="Import a CSV"
+            description="Same columns, dates as YYYY-MM-DD; rows already here are skipped"
+            onPress={busy ? undefined : importCsv}
+          />
+          <ListRow
+            icon="bank-transfer-in"
+            title="Import a bank statement"
+            description="PDF, Excel or CSV straight from net banking"
+            onPress={busy ? undefined : () => router.push('/import/statement')}
+          />
+        </ListGroup>
+        <Text style={[type.bodySm, styles.note, { color: p.inkMuted }]}>
+          CSV columns: Date, Type (expense / income / transfer), Amount, Category, Account, To account, Paid by, Merchant, Note, Shared.
+        </Text>
       </ScrollView>
       {dialog}
-      <Snackbar visible={!!message} onDismiss={() => setMessage(null)} duration={6000}>
-        {message}
-      </Snackbar>
+      {toast}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  btn: { paddingVertical: 6 },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 96, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  card: { borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, padding: layout.cardPadding, gap: space.lg },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  grow: { flexGrow: 1, alignSelf: 'auto' },
+  note: { marginTop: -space.lg, marginHorizontal: space.xs },
 });

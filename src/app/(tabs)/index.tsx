@@ -1,12 +1,14 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Banner, FAB, IconButton, Text, TouchableRipple, useTheme } from 'react-native-paper';
+import { useState, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { formatDate, today } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
-import { daysElapsed, shiftPeriod } from '@/domain/period';
+import { daysElapsed, periodLengthDays, shiftPeriod } from '@/domain/period';
 import { daysSinceBackup } from '@/platform/startup';
 import { buildDashboard } from '@/repos/dashboard';
 import { cashFlow, type CashFlow } from '@/repos/forecast';
@@ -14,23 +16,32 @@ import { goalViews, lastMonthSurplus } from '@/repos/goals';
 import { healthReport } from '@/repos/health';
 import { insightsFeed } from '@/repos/insights';
 import { pendingCount } from '@/repos/sms-inbox';
-import { taxNudge, type TaxNudge } from '@/repos/tax';
 import { DEVICE, listMembers, monthStartDay, SETTINGS } from '@/repos/setup';
+import { taxNudge, type TaxNudge } from '@/repos/tax';
 import { accountIcon } from '@/seed/defaults';
-import { Donut, TrendBars } from '@/ui/charts';
-import { Card, CategoryAvatar, EmptyState, Icon, Money, muted, ProgressBar, SectionTitle, useTone } from '@/ui/components';
+import { TrendBars } from '@/ui/charts';
+import { Card, CategoryAvatar, EmptyState, Icon, Money, SectionTitle } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
-import { GoalRow } from '@/ui/goal-card';
 import { maskAmounts } from '@/ui/format';
+import { GoalRow } from '@/ui/goal-card';
+import { haptic } from '@/ui/haptics';
 import { InsightCard } from '@/ui/insight-card';
+import { Badge, Button, Callout, HeroCard, HiddenAware, IconButton, ListGroup, ListRow, Overline, Pressable, StatGroup, StatTile } from '@/ui/kit';
+import { enter } from '@/ui/motion';
 import { BAND_LABEL, ScoreRing, useHealthColor } from '@/ui/score-ring';
+import { useTabBarInset } from '@/ui/tab-bar';
+import { useTokens } from '@/ui/theme';
+import { alpha, dark, layout, radius, space, type } from '@/ui/tokens';
+import { Meter, SegmentBar, topN } from '@/ui/viz';
+
+/** How many days into a month Home shows last month's review. */
+const REVIEW_CARD_DAYS = 10;
+const SWIPE = 56;
 
 export default function Home() {
-  const theme = useTheme();
+  const p = useTokens();
+  const bottomInset = useTabBarInset();
   const store = useStore();
-  const t = useTone();
-  const { width } = useWindowDimensions();
-  const contentWidth = Math.min(width, 720) - 32;
   const [offset, setOffset] = useState(0);
   const hidden = useHideAmounts();
 
@@ -61,269 +72,269 @@ export default function Home() {
   // Now: the top three, the rest on the Insights screen. Past months have few, so all are shown.
   const insights = offset ? d.insights : d.insights.slice(0, 3);
   const topCats = d.categories.slice(0, 6);
-  const memberName = (id: string | null) => members.find((m) => m.id === id);
+  const memberOf = (id: string | null) => members.find((m) => m.id === id);
   const needsBackup = !bannerDismissed && (backupDays === null || backupDays > 14) && d.totals.expense + d.totals.income > 0;
+  const monthGone = offset ? 100 : Math.round((daysElapsed(d.period, today()) / periodLengthDays(d.period)) * 100);
+  const inr = (v: number) => (hidden ? '₹ ••••' : formatINR(v));
+
+  const older = () => {
+    haptic.select();
+    setOffset((o) => o + 1);
+  };
+  const newer = () => {
+    if (offset === 0) return;
+    haptic.select();
+    setOffset((o) => Math.max(0, o - 1));
+  };
+  const swipe = usePanGesture({
+    activeOffsetX: [-20, 20],
+    failOffsetY: [-16, 16],
+    onDeactivate: (e) => {
+      if (e.translationX > SWIPE) scheduleOnRN(older);
+      else if (e.translationX < -SWIPE) scheduleOnRN(newer);
+    },
+  });
+
+  const catParts = topN(
+    d.categories.map((c) => ({ value: c.total, color: c.color, label: c.name })),
+    5,
+    (value) => ({ value, color: p.outline, label: 'Other' }),
+  );
 
   return (
-    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <ScrollView contentContainerStyle={[styles.screen, { maxWidth: 720, alignSelf: 'center', width: '100%' }]}>
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: p.bg }}>
+      <ScrollView contentContainerStyle={[styles.screen, { paddingBottom: bottomInset }]}>
         {/* Header */}
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text variant="bodyMedium" style={muted(theme)}>
-              {meName ? `Hi ${meName} 👋` : familyName}
-            </Text>
-            <Text variant="headlineSmall" style={{ fontWeight: '800' }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[type.body, { color: p.inkMuted }]}>{meName ? `Hi ${meName} 👋` : 'Welcome back'}</Text>
+            <Text style={[type.display, { color: p.ink }]} numberOfLines={1} adjustsFontSizeToFit accessibilityRole="header">
               {familyName}
             </Text>
           </View>
           <IconButton
             icon={hidden ? 'eye-off-outline' : 'eye-outline'}
+            mode="tonal"
+            feedback="none"
+            selected={hidden}
             accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
-            onPress={() => store.setDevice(DEVICE.hideAmounts, hidden ? '0' : '1')}
+            onPress={() => {
+              haptic.toggle(!hidden);
+              store.setDevice(DEVICE.hideAmounts, hidden ? '0' : '1');
+            }}
           />
         </View>
 
-        <Banner
-          visible={needsBackup}
-          icon="cloud-upload-outline"
-          actions={[
-            { label: 'Later', onPress: () => setBannerDismissed(true) },
-            { label: 'Back up now', onPress: () => router.push('/settings/backup') },
-          ]}
-          style={{ borderRadius: 16 }}
-        >
-          {backupDays === null
-            ? 'Your data lives only on this phone. Save an encrypted backup somewhere safe (Drive, email, computer).'
-            : `Last backup was ${backupDays} days ago. Save a fresh one so nothing is lost if the phone is.`}
-        </Banner>
-
-        {smsPending && offset === 0 ? (
-          <TouchableRipple onPress={() => router.push('/sms')} style={{ borderRadius: 20 }} accessibilityLabel="Bank SMS to review">
-            <Card style={styles.smsCard}>
-              <Icon name="message-badge-outline" color={theme.colors.primary} />
-              <Text variant="bodyMedium" style={{ flex: 1, fontWeight: '600' }}>
-                {`${smsPending} bank SMS to review`}
-              </Text>
-              <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
-            </Card>
-          </TouchableRipple>
+        {/* Alerts */}
+        {needsBackup ? (
+          <Callout
+            tone="warning"
+            icon="cloud-upload-outline"
+            title={backupDays === null ? 'Back up your data' : `Last backup was ${backupDays} days ago`}
+            body={
+              backupDays === null
+                ? 'Your data lives only on this phone. Save an encrypted backup somewhere safe (Drive, email, computer).'
+                : 'Save a fresh one so nothing is lost if the phone is.'
+            }
+            actions={
+              <>
+                <Button compact onPress={() => setBannerDismissed(true)}>
+                  Later
+                </Button>
+                <Button compact mode="contained" onPress={() => router.push('/settings/backup')}>
+                  Back up now
+                </Button>
+              </>
+            }
+          />
         ) : null}
 
-        {/* Period switcher + hero */}
-        <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-          <View style={styles.periodRow}>
-            <IconButton icon="chevron-left" size={20} onPress={() => setOffset((o) => o + 1)} accessibilityLabel="Previous month" />
-            <Text variant="titleSmall" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer }}>
-              {d.period.rangeLabel === d.period.label ? d.period.label : `${d.period.label} · ${d.period.rangeLabel}`}
-            </Text>
-            <IconButton
-              icon="chevron-right"
-              size={20}
-              disabled={offset === 0}
-              onPress={() => setOffset((o) => Math.max(0, o - 1))}
-              accessibilityLabel="Next month"
-            />
-          </View>
-          <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
-            Spent
-          </Text>
-          <Money value={d.totals.expense} variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
-          {overall ? (
-            <View style={{ gap: 6, marginTop: 8 }}>
-              <ProgressBar
-                value={overall.status.usedPct}
-                color={overall.status.pace === 'exceeded' || overall.status.pace === 'too_fast' ? t.expense : theme.colors.primary}
-                track={`${theme.colors.onPrimaryContainer}22`}
-              />
-              <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
-                {overall.status.remaining >= 0
-                  ? `${hidden ? '••••' : formatINR(overall.status.remaining)} left of budget · about ${
-                      hidden ? '••••' : formatINR(overall.status.dailyAllowance)
-                    } a day`
-                  : 'Over the monthly budget'}
-              </Text>
-            </View>
-          ) : null}
-          <View style={styles.heroStats}>
-            <HeroStat label="Income" value={d.totals.income} color={t.income} />
-            <HeroStat label="Saved" value={d.totals.net} color={d.totals.net >= 0 ? t.income : t.expense} />
-            <View style={{ flex: 1 }}>
-              <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
-                Savings rate
-              </Text>
-              <Text variant="titleMedium" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer }}>
-                {d.totals.income > 0 ? `${d.totals.savingsRate}%` : '—'}
-              </Text>
-            </View>
-          </View>
-        </Card>
+        {smsPending && offset === 0 ? (
+          <Pressable onPress={() => router.push('/sms')} accessibilityLabel={`${smsPending} bank SMS to review`} style={[styles.pill, { backgroundColor: p.raised, borderColor: p.hairline }]}>
+            <Icon name="message-badge-outline" size={20} color={p.ink} />
+            <Text style={[type.titleSm, { color: p.ink, flex: 1, fontSize: 15 }]}>Bank SMS to review</Text>
+            <Badge value={smsPending} />
+            <Icon name="chevron-right" size={20} color={p.inkFaint} />
+          </Pressable>
+        ) : null}
 
-        {/* Cash-flow forecast */}
-        {cash && (cash.historyDays > 0 || cash.events.length > 0) ? <ForecastCard cf={cash} /> : null}
-
-        {/* Month in review */}
         {review ? (
-          <TouchableRipple onPress={() => router.push('/insights')} style={{ borderRadius: 20 }} accessibilityLabel={`${review.label} in review`}>
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: theme.colors.primary }}>
-              <View style={[styles.insightIcon, { backgroundColor: theme.colors.primaryContainer }]}>
-                <Icon name="calendar-check-outline" color={theme.colors.primary} size={22} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-                  Your {review.label} review is ready
-                </Text>
-                <Text variant="bodySmall" style={muted(theme)} numberOfLines={2}>
-                  {review.savingsRate !== null ? `Kept ${review.savingsRate}% of income. ` : ''}
-                  {review.actions.length ? `${review.actions.length === 1 ? 'One thing' : `${review.actions.length} things`} to do this month.` : 'See how the month went.'}
-                </Text>
-              </View>
-              <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
-            </Card>
-          </TouchableRipple>
+          <LinkCard
+            icon="calendar-check-outline"
+            accent
+            kicker="Month in review"
+            title={`Your ${review.label} review is ready`}
+            body={`${review.savingsRate !== null ? `Kept ${review.savingsRate}% of income. ` : ''}${
+              review.actions.length ? `${review.actions.length === 1 ? 'One thing' : `${review.actions.length} things`} to do this month.` : 'See how the month went.'
+            }`}
+            onPress={() => router.push('/insights')}
+          />
+        ) : null}
+
+        {/* Hero: the month at a glance. Swipe it to change months. */}
+        <Block i={0}>
+          <GestureDetector gesture={swipe}>
+            <View>
+              <HeroCard>
+                <View style={styles.periodRow}>
+                  <IconButton icon="chevron-left" size={20} onPress={older} feedback="none" accessibilityLabel="Previous month" />
+                  <View style={{ alignItems: 'center', flex: 1 }}>
+                    <Text style={[type.label, { color: dark.ink }]}>{d.period.label}</Text>
+                    {d.period.rangeLabel !== d.period.label ? <Text style={[type.bodySm, { color: dark.inkMuted }]}>{d.period.rangeLabel}</Text> : null}
+                  </View>
+                  <IconButton icon="chevron-right" size={20} onPress={newer} feedback="none" disabled={offset === 0} accessibilityLabel="Next month" />
+                </View>
+                <View style={{ gap: 2 }}>
+                  <Overline>{offset ? 'Spent' : 'Spent this month'}</Overline>
+                  <HiddenAware text={formatINR(d.totals.expense)} anchor="right" style={{ justifyContent: 'flex-start' }} accessibilityLabel={`Spent ${inr(d.totals.expense)}`} />
+                </View>
+                {overall ? (
+                  <View style={{ gap: 8 }}>
+                    <Meter
+                      value={overall.status.usedPct}
+                      marker={monthGone}
+                      color={overall.status.pace === 'exceeded' || overall.status.pace === 'too_fast' ? dark.negative : dark.lime}
+                    />
+                    <Text style={[type.bodySm, { color: dark.inkMuted }]}>
+                      {overall.status.remaining >= 0
+                        ? `${inr(overall.status.remaining)} left of budget · about ${inr(overall.status.dailyAllowance)} a day`
+                        : `Over the monthly budget by ${inr(-overall.status.remaining)}`}
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={[styles.hairline, { backgroundColor: dark.hairline }]} />
+                <StatGroup>
+                  <StatTile label="In" amount={d.totals.income} kind="income" compact />
+                  <StatTile label="Saved" amount={d.totals.net} kind="auto" compact />
+                  <StatTile label="Rate" value={d.totals.income > 0 ? `${d.totals.savingsRate}%` : '—'} compact />
+                </StatGroup>
+              </HeroCard>
+            </View>
+          </GestureDetector>
+        </Block>
+
+        {/* Safe to spend */}
+        {cash && (cash.historyDays > 0 || cash.events.length > 0) ? (
+          <Block i={1}>
+            <ForecastTile cf={cash} />
+          </Block>
         ) : null}
 
         {/* Insights */}
         {d.insights.length ? (
-          <>
+          <Block i={2}>
             <SectionTitle
-              title="Insights for you"
+              title="For you"
               action={
                 offset === 0 ? (
-                  <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/insights')}>
+                  <Button compact onPress={() => router.push('/insights')}>
                     {d.insights.length > 3 ? `All ${d.insights.length}` : 'More'}
-                  </Text>
+                  </Button>
                 ) : null
               }
             />
             {insights.map((i) => (
               <InsightCard key={i.id} insight={i} period={d.period} />
             ))}
-          </>
+          </Block>
         ) : null}
 
         {/* Categories */}
-        <SectionTitle title="Where the money went" />
-        <Card>
-          {topCats.length === 0 ? (
-            <EmptyState icon="chart-donut" title="No spending yet" body="Tap + to record your first expense." />
-          ) : (
-            <View style={{ gap: 12 }}>
-              <View style={{ alignItems: 'center' }}>
-                <Donut slices={d.categories.map((c) => ({ value: c.total, color: c.color, label: c.name }))} total={d.totals.expense} />
-              </View>
-              {topCats.map((c) => {
-                const pct = d.totals.expense ? Math.round((c.total / d.totals.expense) * 100) : 0;
-                return (
-                  <TouchableRipple
-                    key={c.categoryId ?? 'none'}
-                    onPress={() =>
-                      router.push({ pathname: '/transactions', params: { categoryId: c.categoryId ?? 'none', from: d.period.start, to: d.period.end } })
-                    }
-                    style={{ borderRadius: 12 }}
-                  >
-                    <View style={[styles.row, { gap: 12, paddingVertical: 4 }]}>
-                      <CategoryAvatar icon={c.icon} color={c.color} size={36} />
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                          <Text variant="bodyMedium" style={{ fontWeight: '600', flex: 1 }} numberOfLines={1}>
+        <Block i={3}>
+          <SectionTitle title="Where the money went" />
+          <Card>
+            {topCats.length === 0 ? (
+              <EmptyState icon="chart-pie" title="No spending yet" body="Tap + to record your first expense." />
+            ) : (
+              <View style={{ gap: space.lg }}>
+                <SegmentBar parts={catParts} height={12} />
+                <View style={{ gap: 2 }}>
+                  {topCats.map((c) => {
+                    const pct = d.totals.expense ? Math.round((c.total / d.totals.expense) * 100) : 0;
+                    return (
+                      <Pressable
+                        key={c.categoryId ?? 'none'}
+                        scaleTo={0.98}
+                        accessibilityLabel={`${c.name}, ${pct}%, ${inr(c.total)}`}
+                        onPress={() =>
+                          router.push({ pathname: '/transactions', params: { categoryId: c.categoryId ?? 'none', from: d.period.start, to: d.period.end } })
+                        }
+                        style={styles.catRow}
+                      >
+                        <CategoryAvatar icon={c.icon} color={c.color} size={36} />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={[type.titleSm, { color: p.ink, fontSize: 15 }]} numberOfLines={1}>
                             {c.name}
                           </Text>
-                          <Money value={c.total} variant="bodyMedium" style={{ fontWeight: '600' }} />
-                        </View>
-                        <View style={[styles.row, { gap: 8 }]}>
-                          <View style={{ flex: 1 }}>
-                            <ProgressBar value={pct} color={c.color} />
-                          </View>
-                          <Text variant="labelSmall" style={[muted(theme), { width: 64, textAlign: 'right' }]}>
-                            {pct}% · {c.count}×
+                          <Text style={[type.bodySm, { color: p.inkMuted }]}>
+                            {pct}% · {c.count} {c.count === 1 ? 'payment' : 'payments'}
                           </Text>
                         </View>
-                      </View>
-                    </View>
-                  </TouchableRipple>
-                );
-              })}
-            </View>
-          )}
-        </Card>
+                        <Money value={c.total} variant="bodyMedium" />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+          </Card>
+        </Block>
 
         {/* Trend */}
-        <SectionTitle title="Last 6 months" />
-        <Card>
-          <TrendBars data={d.trend} width={contentWidth - 32} />
-        </Card>
+        <Block i={4}>
+          <SectionTitle title="Last 6 months" />
+          <Card>
+            <TrendBars data={d.trend} />
+          </Card>
+        </Block>
 
-        {/* Upcoming */}
-        {d.upcoming.length ? (
-          <>
-            <SectionTitle
-              title="Coming up"
-              action={
-                <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/recurring')}>
-                  Manage
-                </Text>
-              }
-            />
-            <Card padded={false}>
-              {d.upcoming.slice(0, 5).map((u, idx) => (
-                <View
-                  key={`${u.rule.id}-${u.date}`}
-                  style={[styles.listRow, idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-                >
-                  <Icon name={u.overdue ? 'alert-circle-outline' : 'calendar'} color={u.overdue ? t.expense : theme.colors.onSurfaceVariant} />
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyMedium" style={{ fontWeight: '600' }}>
-                      {u.rule.name}
-                    </Text>
-                    <Text variant="bodySmall" style={muted(theme)}>
-                      {u.overdue ? 'Overdue since ' : ''}
-                      {formatDate(u.date, false)}
-                      {u.rule.autoPost ? ' · auto' : ''}
-                    </Text>
+        {/* Bento: health and net worth */}
+        {offset === 0 ? (
+          <Block i={5}>
+            <View style={styles.bento}>
+              {health.score !== null ? (
+                <Pressable onPress={() => router.push('/health')} accessibilityLabel={`Financial health ${health.score}, ${BAND_LABEL[health.band!]}`} style={styles.bentoTile}>
+                  <Card style={styles.bentoCard}>
+                    <Overline>Health</Overline>
+                    <ScoreRing score={health.score} color={healthColor(health.band)} size={76} stroke={8} />
+                    <Text style={[type.titleSm, { color: healthColor(health.band) }]}>{BAND_LABEL[health.band!]}</Text>
+                  </Card>
+                </Pressable>
+              ) : null}
+              <Pressable onPress={() => router.push('/networth')} accessibilityLabel={`Net worth ${inr(d.netWorth)}`} style={styles.bentoTile}>
+                <Card style={styles.bentoCard}>
+                  <Overline>Net worth</Overline>
+                  <View style={[styles.bentoIcon, { backgroundColor: alpha(p.chartIncome, p.mode === 'dark' ? 0.18 : 0.12) }]}>
+                    <Icon name="trending-up" size={26} color={p.positive} />
                   </View>
-                  <Money value={u.rule.amount} kind={u.rule.kind === 'income' ? 'income' : undefined} variant="bodyMedium" />
-                </View>
-              ))}
-            </Card>
-          </>
-        ) : null}
-
-        {/* Financial health */}
-        {offset === 0 && health.score !== null ? (
-          <TouchableRipple onPress={() => router.push('/health')} style={{ borderRadius: 20 }} accessibilityLabel="Financial health score">
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <ScoreRing score={health.score} color={healthColor(health.band)} size={64} stroke={7} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text variant="labelLarge" style={muted(theme)}>
-                  Financial health
-                </Text>
-                <Text variant="titleMedium" style={{ fontWeight: '700', color: healthColor(health.band) }}>
-                  {BAND_LABEL[health.band!]}
-                </Text>
-                {health.focus ? (
-                  <Text variant="bodySmall" style={muted(theme)} numberOfLines={2}>
-                    {maskAmounts(health.areas.find((a) => a.key === health.focus)!.action, hidden)}
-                  </Text>
-                ) : null}
-              </View>
-              <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
-            </Card>
-          </TouchableRipple>
+                  <Money value={d.netWorth} compact style={[type.stat, { color: p.ink }]} />
+                </Card>
+              </Pressable>
+            </View>
+            {health.focus ? (
+              <Text style={[type.bodySm, { color: p.inkMuted, marginTop: space.sm }]} numberOfLines={2}>
+                Focus: {maskAmounts(health.areas.find((a) => a.key === health.focus)!.action, hidden)}
+              </Text>
+            ) : null}
+          </Block>
         ) : null}
 
         {/* Tax season (December to March) */}
-        {tax ? <TaxCard nudge={tax} /> : null}
+        {tax ? (
+          <Block i={6}>
+            <TaxCard nudge={tax} />
+          </Block>
+        ) : null}
 
         {/* Goals */}
         {goals.length ? (
-          <>
+          <Block i={7}>
             <SectionTitle
               title="Goals"
               action={
-                <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/goals')}>
+                <Button compact onPress={() => router.push('/goals')}>
                   {surplus.unassigned > 0 && offset === 0 ? 'Assign savings' : 'All goals'}
-                </Text>
+                </Button>
               }
             />
             <Card>
@@ -333,93 +344,151 @@ export default function Home() {
                 ))}
               </View>
             </Card>
-          </>
+          </Block>
+        ) : null}
+
+        {/* Upcoming */}
+        {d.upcoming.length ? (
+          <Block i={8}>
+            <SectionTitle
+              title="Coming up"
+              action={
+                <Button compact onPress={() => router.push('/recurring')}>
+                  Manage
+                </Button>
+              }
+            />
+            <ListGroup>
+              {d.upcoming.slice(0, 5).map((u) => (
+                <ListRow
+                  key={`${u.rule.id}-${u.date}`}
+                  icon={u.overdue ? 'alert-circle-outline' : 'calendar-blank-outline'}
+                  danger={u.overdue}
+                  title={u.rule.name}
+                  description={`${u.overdue ? 'Overdue since ' : ''}${formatDate(u.date, false)}${u.rule.autoPost ? ' · auto' : ''}`}
+                  right={<Money value={u.rule.amount} kind={u.rule.kind === 'income' ? 'income' : undefined} signed={u.rule.kind === 'income'} variant="bodyMedium" />}
+                />
+              ))}
+            </ListGroup>
+          </Block>
         ) : null}
 
         {/* Members */}
         {members.length > 1 && d.totals.expense > 0 ? (
-          <>
+          <Block i={9}>
             <SectionTitle title="Who spent" />
             <Card>
-              <View style={{ gap: 10 }}>
+              <View style={{ gap: space.md }}>
+                <SegmentBar
+                  height={12}
+                  parts={d.members.map((m) => {
+                    const mem = memberOf(m.memberId);
+                    return { value: m.total, color: mem?.color ?? p.outline, label: mem?.name ?? 'Not set' };
+                  })}
+                />
                 {d.members
                   .slice()
                   .sort((a, b) => b.total - a.total)
                   .map((m) => {
-                    const mem = memberName(m.memberId);
+                    const mem = memberOf(m.memberId);
                     const pct = Math.round((m.total / d.totals.expense) * 100);
                     return (
-                      <View key={m.memberId ?? 'none'} style={{ gap: 4 }}>
-                        <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                          <Text variant="bodyMedium">{mem ? `${mem.emoji} ${mem.name}` : 'Not set'}</Text>
-                          <Money value={m.total} variant="bodyMedium" />
-                        </View>
-                        <ProgressBar value={pct} color={mem?.color ?? theme.colors.outline} />
+                      <View key={m.memberId ?? 'none'} style={styles.memberRow}>
+                        <View style={[styles.swatch, { backgroundColor: mem?.color ?? p.outline }]} />
+                        <Text style={[type.body, { color: p.ink, flex: 1 }]} numberOfLines={1}>
+                          {mem ? `${mem.emoji} ${mem.name}` : 'Not set'}
+                        </Text>
+                        <Text style={[type.bodySm, { color: p.inkMuted }]}>{pct}%</Text>
+                        <Money value={m.total} variant="bodyMedium" style={{ minWidth: 84, textAlign: 'right' }} />
                       </View>
                     );
                   })}
               </View>
             </Card>
-          </>
+          </Block>
         ) : null}
 
         {/* Accounts */}
-        <SectionTitle
-          title="Accounts"
-          action={
-            <Text variant="labelLarge" style={{ color: theme.colors.primary }} onPress={() => router.push('/accounts')}>
-              Manage
-            </Text>
-          }
-        />
-        <Card padded={false}>
-          {d.balances.map((b, idx) => (
-            <Pressable
-              key={b.account.id}
-              onPress={() => router.push({ pathname: '/transactions', params: { accountId: b.account.id } })}
-              style={[styles.listRow, idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-            >
-              <CategoryAvatar icon={accountIcon(b.account.type)} color={theme.colors.primary} size={36} />
-              <View style={{ flex: 1 }}>
-                <Text variant="bodyMedium" style={{ fontWeight: '600' }}>
-                  {b.account.name}
-                  {b.account.isPrivate ? '  🔒' : ''}
-                </Text>
-                <Text variant="bodySmall" style={muted(theme)}>
-                  {b.account.type === 'credit_card' ? (b.balance < 0 ? 'Amount due' : 'No dues') : b.account.type.replace('_', ' ')}
-                </Text>
-              </View>
-              <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} variant="bodyMedium" style={{ fontWeight: '600' }} />
-            </Pressable>
-          ))}
-          <Pressable
-            onPress={() => router.push('/networth')}
-            style={[styles.listRow, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-          >
-            <Text variant="bodyMedium" style={{ flex: 1, fontWeight: '700' }}>
-              Net worth
-            </Text>
-            <Money value={d.netWorth} variant="titleMedium" style={{ fontWeight: '800' }} />
-            <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
-          </Pressable>
-        </Card>
+        <Block i={10}>
+          <SectionTitle
+            title="Accounts"
+            action={
+              <Button compact onPress={() => router.push('/accounts')}>
+                Manage
+              </Button>
+            }
+          />
+          <ListGroup>
+            {d.balances.map((b) => (
+              <ListRow
+                key={b.account.id}
+                icon={accountIcon(b.account.type)}
+                title={`${b.account.name}${b.account.isPrivate ? '  🔒' : ''}`}
+                description={b.account.type === 'credit_card' ? (b.balance < 0 ? 'Amount due' : 'No dues') : b.account.type.replace('_', ' ')}
+                onPress={() => router.push({ pathname: '/transactions', params: { accountId: b.account.id } })}
+                right={<Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} variant="bodyMedium" />}
+                chevron={false}
+              />
+            ))}
+            <ListRow
+              icon="scale-balance"
+              title="Net worth"
+              onPress={() => router.push('/networth')}
+              right={<Money value={d.netWorth} style={[type.stat, { fontSize: 18, lineHeight: 24, color: p.ink }]} />}
+              chevron
+            />
+          </ListGroup>
+        </Block>
 
-        <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center', marginTop: 8 }]}>
+        <Text style={[type.bodySm, { color: p.inkFaint, textAlign: 'center', marginTop: space.sm }]}>
           Insights are general guidance, not professional financial advice.
         </Text>
       </ScrollView>
-      <FAB icon="plus" label="Add" style={styles.fab} onPress={() => router.push('/add')} />
     </SafeAreaView>
+  );
+
+}
+
+/** A section that rises in on first mount, staggered by `i`. */
+function Block({ i, children }: { i: number; children: ReactNode }) {
+  return (
+    <Animated.View entering={enter(i)} style={styles.block}>
+      {children}
+    </Animated.View>
   );
 }
 
-function ForecastCard({ cf }: { cf: CashFlow }) {
-  const theme = useTheme();
-  const t = useTone();
+/** A pressable card: icon tile · kicker · title · body · chevron. */
+function LinkCard({ icon, kicker, title, body, onPress, color, accent }: { icon: string; kicker?: string; title: string; body?: string; onPress: () => void; color?: string; accent?: boolean }) {
+  const p = useTokens();
+  const c = color ?? (accent ? (p.mode === 'dark' ? p.lime : p.link) : p.ink);
+  return (
+    <Pressable onPress={onPress} scaleTo={0.98} accessibilityLabel={[kicker, title, body].filter(Boolean).join('. ')}>
+      <Card style={[styles.linkCard, accent && { borderColor: alpha(p.lime, p.mode === 'dark' ? 0.4 : 1), borderWidth: 1 }]}>
+        <View style={[styles.linkIcon, { backgroundColor: accent ? alpha(p.lime, p.mode === 'dark' ? 0.14 : 0.5) : alpha(c, 0.12) }]}>
+          <Icon name={icon} color={accent && p.mode === 'light' ? p.ink : c} size={22} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          {kicker ? <Overline>{kicker}</Overline> : null}
+          <Text style={[type.titleSm, { color: p.ink }]}>{title}</Text>
+          {body ? (
+            <Text style={[type.bodySm, { color: p.inkMuted }]} numberOfLines={2}>
+              {body}
+            </Text>
+          ) : null}
+        </View>
+        <Icon name="chevron-right" size={20} color={p.inkFaint} />
+      </Card>
+    </Pressable>
+  );
+}
+
+function ForecastTile({ cf }: { cf: CashFlow }) {
+  const p = useTokens();
   const hidden = useHideAmounts();
   const f = cf.forecast;
   const last = formatDate(cf.lastDay, false);
-  const color = f.status === 'short' ? t.expense : f.status === 'tight' ? t.warning : theme.colors.primary;
+  const color = f.status === 'short' ? p.negative : f.status === 'tight' ? p.warning : p.positive;
   const subtitle =
     f.status === 'short'
       ? `May run short around ${formatDate(f.lowest.date, false)}`
@@ -427,31 +496,30 @@ function ForecastCard({ cf }: { cf: CashFlow }) {
         ? `Expected on ${last}: ${hidden ? '₹ ••••' : formatINR(f.endBalance, { compact: true })}`
         : 'Set what to keep at month end';
   return (
-    <TouchableRipple onPress={() => router.push('/forecast')} style={{ borderRadius: 20 }} accessibilityLabel="Cash-flow forecast">
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: f.status === 'ok' ? theme.colors.outlineVariant : color }}>
-        <View style={[styles.insightIcon, { backgroundColor: `${color}1F` }]}>
+    <Pressable onPress={() => router.push('/forecast')} scaleTo={0.98} accessibilityLabel="Cash-flow forecast">
+      <Card style={[styles.linkCard, f.status !== 'ok' && { borderColor: color, borderWidth: 1 }]}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Overline>{f.safeToday !== null ? 'Safe to spend today' : `Expected on ${last}`}</Overline>
+          <Money value={f.safeToday ?? f.endBalance} style={[type.headline, { color: p.ink }]} />
+          <View style={[styles.row, { gap: 6 }]}>
+            <View style={[styles.dot, { backgroundColor: color }]} />
+            <Text style={[type.bodySm, { color: f.status === 'ok' ? p.inkMuted : color, flex: 1 }]} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          </View>
+        </View>
+        <View style={[styles.linkIcon, { backgroundColor: alpha(color, 0.14) }]}>
           <Icon name={f.status === 'short' ? 'alert-circle-outline' : 'wallet-outline'} color={color} size={22} />
         </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="labelLarge" style={muted(theme)}>
-            {f.safeToday !== null ? 'Safe to spend today' : `Expected on ${last}`}
-          </Text>
-          <Money value={f.safeToday ?? f.endBalance} variant="titleLarge" style={{ fontWeight: '800' }} />
-          <Text variant="bodySmall" style={[muted(theme), f.status !== 'ok' && { color }]} numberOfLines={1}>
-            {subtitle}
-          </Text>
-        </View>
-        <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
       </Card>
-    </TouchableRipple>
+    </Pressable>
   );
 }
 
 function TaxCard({ nudge: n }: { nudge: TaxNudge }) {
-  const theme = useTheme();
-  const t = useTone();
+  const p = useTokens();
   const hidden = useHideAmounts();
-  const inr = (p: number) => (hidden ? '₹ ••••' : formatINR(p));
+  const inr = (v: number) => (hidden ? '₹ ••••' : formatINR(v));
   const left = n.daysLeft > 0 ? ` · ${n.daysLeft} days left` : '';
   const [title, body] =
     n.kind === 'invest'
@@ -459,57 +527,34 @@ function TaxCard({ nudge: n }: { nudge: TaxNudge }) {
       : n.kind === 'switch'
         ? [`The other regime saves ${n.name} ${inr(n.saves)}`, `Tell your employer, or choose it when you file${left}`]
         : ['Old or new tax regime?', `See which costs less, and what’s worth investing before 31 March${left}`];
-  const color = n.kind === 'setup' ? theme.colors.primary : t.income;
   return (
-    <TouchableRipple
+    <LinkCard
+      icon="file-percent-outline"
+      kicker="Tax"
+      title={title}
+      body={body}
+      color={n.kind === 'setup' ? undefined : p.positive}
       onPress={() => router.push(n.kind === 'setup' ? '/tax' : { pathname: '/tax/member', params: { id: n.memberId } })}
-      style={{ borderRadius: 20 }}
-      accessibilityLabel="Tax helper"
-    >
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <View style={[styles.insightIcon, { backgroundColor: `${color}1F` }]}>
-          <Icon name="file-percent-outline" color={color} size={22} />
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="labelLarge" style={muted(theme)}>
-            Tax
-          </Text>
-          <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-            {title}
-          </Text>
-          <Text variant="bodySmall" style={muted(theme)} numberOfLines={2}>
-            {body}
-          </Text>
-        </View>
-        <Icon name="chevron-right" color={theme.colors.onSurfaceVariant} />
-      </Card>
-    </TouchableRipple>
+    />
   );
 }
-
-function HeroStat({ label, value, color }: { label: string; value: number; color: string }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
-        {label}
-      </Text>
-      <Money value={value} compact variant="titleMedium" style={{ fontWeight: '700', color: theme.dark ? color : theme.colors.onPrimaryContainer }} />
-    </View>
-  );
-}
-
-/** How many days into a month Home shows last month's review. */
-const REVIEW_CARD_DAYS = 10;
 
 const styles = StyleSheet.create({
-  smsCard: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-  screen: { padding: 16, gap: 12, paddingBottom: 120 },
-  header: { flexDirection: 'row', alignItems: 'center' },
-  periodRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: -8, marginHorizontal: -8 },
-  heroStats: { flexDirection: 'row', marginTop: 16, gap: 8 },
+  screen: { padding: layout.screenMargin, gap: space.lg, maxWidth: layout.maxWidth, alignSelf: 'center', width: '100%' },
+  block: { gap: space.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.xs },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, height: 52, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+  periodRow: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -10, marginTop: -10 },
+  hairline: { height: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', alignItems: 'center' },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  insightIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  fab: { position: 'absolute', right: 16, bottom: 16 },
+  catRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
+  bento: { flexDirection: 'row', gap: layout.gutter },
+  bentoTile: { flex: 1 },
+  bentoCard: { flex: 1, alignItems: 'flex-start', gap: space.md, minHeight: 170 },
+  bentoIcon: { width: 76, height: 76, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  swatch: { width: 10, height: 10, borderRadius: 3 },
+  linkCard: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  linkIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 8, height: 8, borderRadius: 4 },
 });

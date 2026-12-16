@@ -1,7 +1,7 @@
 import { PasswordError, UnsupportedEncryptionError } from './crypt';
 import { PdfDocument } from './document';
 import type { Font } from './fonts';
-import { glyphsToTable } from './layout';
+import { glyphsToTable, pageLines } from './layout';
 import type { PdfValue } from './objects';
 import { pageGlyphs, type TextGlyph } from './text';
 
@@ -26,6 +26,18 @@ export function isPdf(b: Uint8Array): boolean {
  * Throws PasswordError when the PDF needs a password (or the one given is wrong).
  */
 export function readPdf(bytes: Uint8Array, password?: string): string[][] {
+  return glyphsToTable(readGlyphs(bytes, password));
+}
+
+/**
+ * Reads a PDF as plain lines, top to bottom and page by page; each line is its pieces of text split where
+ * there is a column-sized gap. For documents that aren't one table (a mutual fund CAS).
+ */
+export function readPdfLines(bytes: Uint8Array, password?: string): string[][] {
+  return readGlyphs(bytes, password).flatMap((page) => pageLines(page).map((l) => l.segs.map((s) => s.text)));
+}
+
+function readGlyphs(bytes: Uint8Array, password?: string): TextGlyph[][] {
   let doc: PdfDocument;
   try {
     doc = new PdfDocument(bytes, password);
@@ -52,5 +64,5 @@ export function readPdf(bytes: Uint8Array, password?: string): string[][] {
       'This PDF has no text to read: it is probably a scanned image. Download the statement again from net banking (PDF, Excel or CSV).',
     );
   }
-  return glyphsToTable(pages);
+  return pages;
 }

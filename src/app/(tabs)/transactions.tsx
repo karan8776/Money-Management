@@ -1,18 +1,34 @@
+import { FlashList } from '@shopify/flash-list';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, SectionList, StyleSheet, View } from 'react-native';
-import { Chip, FAB, IconButton, Searchbar, Text, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { Transaction, TxKind } from '@/db/schema';
 import { formatDayHeading, today } from '@/domain/dates';
 import { periodFor, shiftPeriod } from '@/domain/period';
 import { listAccounts, listCategories, listMembers, monthStartDay } from '@/repos/setup';
-import { listTransactions } from '@/repos/transactions';
-import { CategoryAvatar, EmptyState, Money, muted, useTone } from '@/ui/components';
-import { useQuery } from '@/ui/data';
+import { deleteTransaction, duplicateTransaction, listTransactions } from '@/repos/transactions';
+import { CategoryAvatar, EmptyState, Icon, Money, useTone } from '@/ui/components';
+import { useQuery, useStore } from '@/ui/data';
+import { useDeferredDelete } from '@/ui/deferred-delete';
+import { haptic } from '@/ui/haptics';
+import { Chip, IconButton, StatGroup, StatTile } from '@/ui/kit';
+import { useTabBarInset } from '@/ui/tab-bar';
+import { useTokens } from '@/ui/theme';
+import { Toast } from '@/ui/toast';
+import { layout, radius, space, type } from '@/ui/tokens';
+import { SwipeRow } from '@/ui/tx-row';
+
+type Row =
+  | { type: 'day'; key: string; date: string; spent: number; income: number }
+  | { type: 'tx'; key: string; tx: Transaction; first: boolean; last: boolean };
+
+type Note = { kind: 'deleted'; id: string } | { kind: 'duplicated'; id: string };
 
 export default function Activity() {
-  const theme = useTheme();
+  const bottomInset = useTabBarInset();
+  const store = useStore();
+  const p = useTokens();
   const t = useTone();
   const params = useLocalSearchParams<{ categoryId?: string; accountId?: string; from?: string; to?: string }>();
   const [search, setSearch] = useState('');
@@ -20,11 +36,14 @@ export default function Activity() {
   const [memberId, setMemberId] = useState<string | undefined>();
   const [offset, setOffset] = useState(0);
   const [allTime, setAllTime] = useState(false);
+  const [note, setNote] = useState<Note | null>(null);
+
+  const removal = useDeferredDelete((id) => deleteTransaction(store, id));
 
   const startDay = useQuery(monthStartDay);
   const basePeriod = useMemo(() => {
-    const p = params.from ? periodFor(params.from, startDay) : periodFor(today(), startDay);
-    return shiftPeriod(p, -offset, startDay);
+    const per = params.from ? periodFor(params.from, startDay) : periodFor(today(), startDay);
+    return shiftPeriod(per, -offset, startDay);
   }, [params.from, offset, startDay]);
 
   const categories = useQuery((s) => new Map(listCategories(s).map((c) => [c.id, c])));
@@ -32,7 +51,7 @@ export default function Activity() {
   const members = useQuery(listMembers);
   const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
 
-  const txs = useQuery(
+  const all = useQuery(
     (s) =>
       listTransactions(s, {
         from: allTime ? undefined : basePeriod.start,
@@ -46,19 +65,29 @@ export default function Activity() {
       }),
     [allTime, basePeriod, kind, memberId, params.categoryId, params.accountId, search],
   );
+  const txs = useMemo(() => (removal.pendingId ? all.filter((x) => x.id !== removal.pendingId) : all), [all, removal.pendingId]);
 
-  const sections = useMemo(() => {
+  const { rows, sticky } = useMemo(() => {
     const byDay = new Map<string, Transaction[]>();
     for (const tx of txs) {
       const list = byDay.get(tx.date) ?? [];
       list.push(tx);
       byDay.set(tx.date, list);
     }
-    return [...byDay.entries()].map(([date, data]) => ({
-      date,
-      data,
-      spent: data.filter((x) => x.kind === 'expense').reduce((s, x) => s + x.amount, 0),
-    }));
+    const out: Row[] = [];
+    const idx: number[] = [];
+    for (const [date, list] of byDay) {
+      idx.push(out.length);
+      out.push({
+        type: 'day',
+        key: `d-${date}`,
+        date,
+        spent: list.filter((x) => x.kind === 'expense').reduce((s, x) => s + x.amount, 0),
+        income: list.filter((x) => x.kind === 'income').reduce((s, x) => s + x.amount, 0),
+      });
+      list.forEach((tx, i) => out.push({ type: 'tx', key: tx.id, tx, first: i === 0, last: i === list.length - 1 }));
+    }
+    return { rows: out, sticky: idx };
   }, [txs]);
 
   const totals = useMemo(() => {
@@ -78,129 +107,232 @@ export default function Activity() {
     : params.accountId
       ? accounts.get(params.accountId)?.name
       : undefined;
+  const filtered = !!(search || kind || memberId || filterTitle);
+
+  const askDelete = (id: string) => {
+    haptic.warning();
+    removal.request(id);
+    setNote({ kind: 'deleted', id });
+  };
+  const duplicate = (id: string) => {
+    removal.flush();
+    const newId = duplicateTransaction(store, id);
+    if (newId) setNote({ kind: 'duplicated', id: newId });
+  };
+
+  const header = (
+    <View style={styles.head}>
+      <View style={[styles.search, { backgroundColor: p.mode === 'dark' ? p.surface : p.raised, borderColor: p.hairline }]}>
+        <Icon name="magnify" size={20} color={p.inkMuted} />
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search shop, app or note"
+          placeholderTextColor={p.inkMuted}
+          style={[type.body, styles.searchInput, { color: p.ink }]}
+          returnKeyType="search"
+          accessibilityLabel="Search transactions"
+        />
+        {search ? <IconButton icon="close" size={18} onPress={() => setSearch('')} accessibilityLabel="Clear search" /> : null}
+      </View>
+
+      <View style={styles.periodRow}>
+        <IconButton
+          icon="chevron-left"
+          disabled={allTime}
+          onPress={() => setOffset((o) => o + 1)}
+          accessibilityLabel="Previous month"
+          feedback="select"
+        />
+        <Text style={[type.titleSm, { color: p.ink, flex: 1, textAlign: 'center' }]} accessibilityLiveRegion="polite">
+          {allTime ? 'All time' : basePeriod.rangeLabel}
+        </Text>
+        <IconButton
+          icon="chevron-right"
+          disabled={allTime || offset === 0}
+          onPress={() => setOffset((o) => Math.max(0, o - 1))}
+          accessibilityLabel="Next month"
+          feedback="select"
+        />
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.chipScroll}>
+        <Chip compact selected={allTime} onPress={() => setAllTime((v) => !v)} icon="infinity">
+          All time
+        </Chip>
+        {(['expense', 'income', 'transfer'] as const).map((k) => (
+          <Chip key={k} compact selected={kind === k} onPress={() => setKind(kind === k ? undefined : k)}>
+            {k === 'expense' ? 'Spent' : k === 'income' ? 'Money in' : 'Transfers'}
+          </Chip>
+        ))}
+        {members.length > 1
+          ? members.map((m) => (
+              <Chip key={m.id} compact emoji={m.emoji} selected={memberId === m.id} onPress={() => setMemberId(memberId === m.id ? undefined : m.id)}>
+                {m.name}
+              </Chip>
+            ))
+          : null}
+        {filterTitle ? (
+          <Chip compact selected onClose={() => router.setParams({ categoryId: undefined, accountId: undefined, from: undefined, to: undefined })}>
+            {filterTitle}
+          </Chip>
+        ) : null}
+      </ScrollView>
+
+      <View style={[styles.summary, { backgroundColor: p.surface, borderColor: p.hairline }]}>
+        <StatGroup>
+          <StatTile label="Entries" value={String(txs.length)} compact />
+          <StatTile label="Money in" amount={totals.income} kind="income" compact />
+          <StatTile label="Spent" amount={totals.expense} kind="expense" compact />
+        </StatGroup>
+      </View>
+    </View>
+  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: filterTitle ?? 'Activity' }} />
-      <SectionList
-        sections={sections}
-        keyExtractor={(x) => x.id}
-        stickySectionHeadersEnabled={false}
-        contentContainerStyle={{ paddingBottom: 120, maxWidth: 720, width: '100%', alignSelf: 'center' }}
-        ListHeaderComponent={
-          <View style={{ padding: 16, gap: 10 }}>
-            <Searchbar placeholder="Search shop, app or note" value={search} onChangeText={setSearch} style={{ borderRadius: 16 }} />
-            <View style={styles.periodRow}>
-              <IconButton icon="chevron-left" size={20} disabled={allTime} onPress={() => setOffset((o) => o + 1)} accessibilityLabel="Previous month" />
-              <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-                {allTime ? 'All time' : basePeriod.rangeLabel}
-              </Text>
-              <IconButton
-                icon="chevron-right"
-                size={20}
-                disabled={allTime || offset === 0}
-                onPress={() => setOffset((o) => Math.max(0, o - 1))}
-                accessibilityLabel="Next month"
-              />
-              <Chip compact selected={allTime} onPress={() => setAllTime((v) => !v)}>
-                All time
-              </Chip>
-            </View>
-            <View style={styles.chips}>
-              {(['expense', 'income', 'transfer'] as const).map((k) => (
-                <Chip key={k} compact selected={kind === k} onPress={() => setKind(kind === k ? undefined : k)}>
-                  {k[0].toUpperCase() + k.slice(1)}
-                </Chip>
-              ))}
-              {members.length > 1
-                ? members.map((m) => (
-                    <Chip key={m.id} compact selected={memberId === m.id} onPress={() => setMemberId(memberId === m.id ? undefined : m.id)}>
-                      {`${m.emoji} ${m.name}`}
-                    </Chip>
-                  ))
-                : null}
-              {filterTitle ? (
-                <Chip compact icon="close" onPress={() => router.setParams({ categoryId: undefined, accountId: undefined, from: undefined, to: undefined })}>
-                  {filterTitle}
-                </Chip>
-              ) : null}
-            </View>
-            <View style={styles.totals}>
-              <Text variant="bodyMedium" style={muted(theme)}>
-                {txs.length} transactions
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <Money value={totals.income} kind="income" variant="bodyMedium" signed />
-                <Money value={totals.expense} kind="expense" variant="bodyMedium" signed />
-              </View>
-            </View>
-          </View>
-        }
+      <FlashList
+        data={rows}
+        keyExtractor={(r) => r.key}
+        getItemType={(r) => r.type}
+        stickyHeaderIndices={sticky}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{ paddingBottom: bottomInset }}
+        ListHeaderComponent={header}
         ListEmptyComponent={
           <EmptyState
-            icon="format-list-bulleted"
-            title={search || kind || memberId ? 'Nothing matches' : 'No transactions here yet'}
-            body="Tap + to add one. It takes a few seconds."
+            icon={filtered ? 'text-search' : 'format-list-bulleted'}
+            title={filtered ? 'Nothing matches' : 'No transactions here yet'}
+            body={filtered ? 'Try another word or clear a filter.' : 'Tap + to add one. It takes a few seconds.'}
           />
         }
-        renderSectionHeader={({ section }) => (
-          <View style={styles.dayHeader}>
-            <Text variant="labelLarge" style={muted(theme)}>
-              {formatDayHeading(section.date)}
-            </Text>
-            {section.spent ? <Money value={section.spent} variant="labelLarge" style={muted(theme)} /> : null}
-          </View>
-        )}
         renderItem={({ item }) => {
-          const c = item.categoryId ? categories.get(item.categoryId) : undefined;
-          const acc = accounts.get(item.accountId);
-          const to = item.toAccountId ? accounts.get(item.toAccountId) : undefined;
-          const m = item.memberId ? memberMap.get(item.memberId) : undefined;
-          const title = item.kind === 'transfer' ? `${acc?.name ?? '?'} → ${to?.name ?? '?'}` : item.merchant || c?.name || 'Uncategorized';
-          const sub = [item.kind === 'transfer' ? 'Transfer' : item.merchant ? c?.name : null, item.kind !== 'transfer' ? acc?.name : null, m ? `${m.emoji} ${m.name}` : null, item.note]
+          if (item.type === 'day') {
+            return (
+              <View style={[styles.dayHeader, { backgroundColor: p.bg }]} accessibilityRole="header">
+                <Text style={[type.overline, { color: p.inkMuted, textTransform: 'uppercase' }]}>{formatDayHeading(item.date)}</Text>
+                <View style={styles.dayTotals}>
+                  {item.income ? <Money value={item.income} kind="income" signed style={[type.label, styles.tnum]} /> : null}
+                  {item.spent ? <Money value={item.spent} style={[type.label, styles.tnum, { color: p.inkMuted }]} /> : null}
+                </View>
+              </View>
+            );
+          }
+          const { tx, first, last } = item;
+          const c = tx.categoryId ? categories.get(tx.categoryId) : undefined;
+          const acc = accounts.get(tx.accountId);
+          const to = tx.toAccountId ? accounts.get(tx.toAccountId) : undefined;
+          const m = tx.memberId ? memberMap.get(tx.memberId) : undefined;
+          const title = tx.kind === 'transfer' ? `${acc?.name ?? '?'} → ${to?.name ?? '?'}` : tx.merchant || c?.name || 'Uncategorized';
+          const sub = [
+            tx.kind === 'transfer' ? 'Transfer' : tx.merchant ? c?.name : null,
+            tx.kind !== 'transfer' ? acc?.name : null,
+            m ? `${m.emoji} ${m.name}` : null,
+            tx.note,
+            tx.source === 'recurring' ? '🔁' : null,
+            !tx.isShared ? 'personal' : null,
+          ]
             .filter(Boolean)
             .join(' · ');
+          const corners = {
+            borderTopLeftRadius: first ? radius.lg : 0,
+            borderTopRightRadius: first ? radius.lg : 0,
+            borderBottomLeftRadius: last ? radius.lg : 0,
+            borderBottomRightRadius: last ? radius.lg : 0,
+          };
           return (
-            <Pressable
-              onPress={() => router.push({ pathname: '/add', params: { id: item.id } })}
-              style={({ pressed }) => [styles.item, { backgroundColor: pressed ? theme.colors.surfaceVariant : theme.colors.surface }]}
-              accessibilityRole="button"
+            <SwipeRow
+              onPress={() => router.push({ pathname: '/add', params: { id: tx.id } })}
+              onDuplicate={() => duplicate(tx.id)}
+              onDelete={() => askDelete(tx.id)}
+              style={[styles.swipe, corners, { marginBottom: last ? space.sm : 0 }]}
+              rowStyle={styles.item}
             >
+              {!first ? <View style={[styles.sep, { backgroundColor: p.hairline }]} /> : null}
               <CategoryAvatar
-                icon={item.kind === 'transfer' ? 'swap-horizontal' : c?.icon ?? 'help-circle-outline'}
-                color={item.kind === 'transfer' ? t.transfer : c?.color ?? '#94A3B8'}
+                icon={tx.kind === 'transfer' ? 'swap-horizontal' : (c?.icon ?? 'help-circle-outline')}
+                color={tx.kind === 'transfer' ? t.transfer : (c?.color ?? '#94A3B8')}
               />
-              <View style={{ flex: 1 }}>
-                <Text variant="bodyLarge" style={{ fontWeight: '600' }} numberOfLines={1}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[type.titleSm, { color: p.ink }]} numberOfLines={1}>
                   {title}
                 </Text>
-                <Text variant="bodySmall" style={muted(theme)} numberOfLines={1}>
-                  {sub}
-                  {item.source === 'recurring' ? ' · 🔁' : ''}
-                  {!item.isShared ? ' · personal' : ''}
-                </Text>
+                {sub ? (
+                  <Text style={[type.bodySm, { color: p.inkMuted }]} numberOfLines={1}>
+                    {sub}
+                  </Text>
+                ) : null}
               </View>
               <Money
-                value={item.amount}
-                kind={item.kind === 'expense' ? 'expense' : item.kind === 'income' ? 'income' : 'transfer'}
-                signed={item.kind !== 'transfer'}
-                variant="bodyLarge"
-                style={{ fontWeight: '600' }}
+                value={tx.amount}
+                kind={tx.kind === 'expense' ? 'expense' : tx.kind === 'income' ? 'income' : 'transfer'}
+                signed={tx.kind !== 'transfer'}
+                style={[type.amount, styles.tnum]}
               />
-            </Pressable>
+            </SwipeRow>
           );
         }}
       />
-      <FAB icon="plus" style={styles.fab} onPress={() => router.push('/add')} accessibilityLabel="Add transaction" />
+      <Toast
+        visible={!!note}
+        icon={note?.kind === 'deleted' ? 'trash-can-outline' : 'content-copy'}
+        message={note?.kind === 'deleted' ? 'Transaction deleted' : 'Duplicated for today'}
+        duration={5000}
+        action={{
+          label: 'Undo',
+          onPress: () => {
+            if (note?.kind === 'deleted') removal.undo();
+            else if (note) deleteTransaction(store, note.id);
+            haptic.tap();
+          },
+        }}
+        onDismiss={() => {
+          if (note?.kind === 'deleted') removal.flush();
+          setNote(null);
+        }}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  periodRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  totals: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  dayHeader: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  fab: { position: 'absolute', right: 16, bottom: 16 },
+  head: {
+    paddingHorizontal: layout.screenMargin,
+    paddingTop: space.sm,
+    paddingBottom: space.md,
+    gap: space.md,
+    maxWidth: layout.maxWidth,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    height: 48,
+    paddingLeft: space.lg,
+    paddingRight: space.xs,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  searchInput: { flex: 1, height: '100%', paddingVertical: 0, outlineStyle: 'none' } as object,
+  periodRow: { flexDirection: 'row', alignItems: 'center' },
+  chipScroll: { marginHorizontal: -layout.screenMargin },
+  chips: { flexDirection: 'row', gap: space.sm, paddingHorizontal: layout.screenMargin },
+  summary: { padding: space.lg, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth },
+  dayHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: layout.screenMargin + 4,
+    paddingTop: space.lg,
+    paddingBottom: space.sm,
+  },
+  dayTotals: { flexDirection: 'row', gap: space.md },
+  tnum: { fontVariant: ['tabular-nums'] },
+  swipe: { marginHorizontal: layout.screenMargin, overflow: 'hidden' },
+  item: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 64 },
+  sep: { position: 'absolute', top: 0, left: 68, right: 0, height: StyleSheet.hairlineWidth },
 });

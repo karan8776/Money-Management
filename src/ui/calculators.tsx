@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { useWindowDimensions, View } from 'react-native';
-import { Button, Text, useTheme } from 'react-native-paper';
+import { Text, useWindowDimensions, View } from 'react-native';
 
 import {
   fdMaturity,
@@ -28,7 +27,10 @@ import { netWorthSummary } from '@/repos/networth';
 
 import { amountText, Choice, Field, GrowthBars, Legend, Note, parseAmount, parseNumber, ResultCard, YearTable } from './calc-kit';
 import { StackedBar } from './charts';
-import { Card, useTone } from './components';
+import { Card } from './components';
+import { Button } from './kit';
+import { useTokens } from './theme';
+import { dark, space, type } from './tokens';
 import { useHideAmounts, useQuery } from './data';
 import { formatMonths } from './format';
 
@@ -49,11 +51,23 @@ export const CALCULATORS: CalculatorInfo[] = [
   { key: 'step-up', title: 'Step-up SIP', description: 'Raise your SIP every year with your salary', icon: 'stairs-up', group: 'Grow your money' },
   { key: 'lumpsum', title: 'Lump sum', description: 'A one-time investment over the years', icon: 'cash-multiple', group: 'Grow your money' },
   { key: 'fd', title: 'Fixed deposit', description: 'Maturity value and interest payouts', icon: 'safe', group: 'Safe savings' },
-  { key: 'rd', title: 'Recurring deposit', description: 'A fixed amount every month at a bank or post office', icon: 'piggy-bank-outline', group: 'Safe savings' },
+  {
+    key: 'rd',
+    title: 'Recurring deposit',
+    description: 'A fixed amount every month at a bank or post office',
+    icon: 'piggy-bank-outline',
+    group: 'Safe savings',
+  },
   { key: 'ppf', title: 'PPF', description: 'Tax-free savings over 15 years', icon: 'shield-account-outline', group: 'Safe savings' },
   { key: 'emi', title: 'Loan EMI', description: 'EMI, total interest and the yearly schedule', icon: 'bank-outline', group: 'Loans' },
   { key: 'fire', title: 'FIRE number', description: 'How much is enough to stop working, and when', icon: 'fire', group: 'Plan ahead' },
-  { key: 'retirement', title: 'Retirement corpus', description: 'What you need at retirement and the SIP to get there', icon: 'beach', group: 'Plan ahead' },
+  {
+    key: 'retirement',
+    title: 'Retirement corpus',
+    description: 'What you need at retirement and the SIP to get there',
+    icon: 'beach',
+    group: 'Plan ahead',
+  },
   { key: 'inflation', title: 'Inflation', description: 'Future cost and today’s value of money', icon: 'trending-up', group: 'Plan ahead' },
 ];
 
@@ -147,7 +161,14 @@ function SipCalculator({ stepUp }: { stepUp: boolean }) {
           hint="Many people raise their SIP with each salary hike."
         />
       ) : null}
-      <Field label="Expected return" suffix="% a year" value={ret} onChange={setRet} chips={RETURN_CHIPS} hint="Equity funds have returned 10–12% over long periods; nothing is guaranteed." />
+      <Field
+        label="Expected return"
+        suffix="% a year"
+        value={ret}
+        onChange={setRet}
+        chips={RETURN_CHIPS}
+        hint="Equity funds have returned 10–12% over long periods; nothing is guaranteed."
+      />
       <Field label="For" suffix="years" value={years} onChange={setYears} chips={YEAR_CHIPS} integer />
       {res ? (
         <>
@@ -200,6 +221,7 @@ function LumpSumCalculator() {
 const MONTH_CHIPS = [6, 12, 24, 36, 60].map((m) => ({ label: m < 12 ? `${m} mo` : yrs(m / 12), value: String(m) }));
 
 function FdCalculator() {
+  const tk = useTokens();
   const [amount, setAmount] = useState('1,00,000');
   const [rate, setRate] = useState('7');
   const [months, setMonths] = useState('12');
@@ -236,12 +258,21 @@ function FdCalculator() {
               ['Effective yearly yield', `${((Math.pow(res.value / res.invested, 12 / m!) - 1) * 100).toFixed(2)}%`],
             ]}
           />
-          <Card style={{ gap: 6 }}>
-            <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-              Prefer a regular income?
-            </Text>
-            <Text variant="bodyMedium">{`Monthly payout: ${inr(fdPayout(a!, r!, 12))} a month · Quarterly payout: ${inr(fdPayout(a!, r!, 4))} a quarter`}</Text>
-            <Note>FD interest is taxed at your income-tax slab, and banks deduct TDS above a yearly limit. Senior citizens usually get about 0.5% more.</Note>
+          <Card style={{ gap: space.md }}>
+            <Text style={[type.titleSm, { color: tk.ink }]}>Prefer a regular income?</Text>
+            <View style={{ flexDirection: 'row', gap: space.lg }}>
+              <View style={{ flex: 1 }}>
+                <Text style={[type.overline, { color: tk.inkMuted }]}>MONTHLY PAYOUT</Text>
+                <Text style={[type.stat, { color: tk.ink, fontSize: 18 }]}>{inr(fdPayout(a!, r!, 12))}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[type.overline, { color: tk.inkMuted }]}>QUARTERLY PAYOUT</Text>
+                <Text style={[type.stat, { color: tk.ink, fontSize: 18 }]}>{inr(fdPayout(a!, r!, 4))}</Text>
+              </View>
+            </View>
+            <Note>
+              FD interest is taxed at your income-tax slab, and banks deduct TDS above a yearly limit. Senior citizens usually get about 0.5% more.
+            </Note>
           </Card>
         </>
       ) : (
@@ -276,7 +307,10 @@ function RdCalculator() {
             ]}
           />
           <Card>
-            <Note>Each instalment earns interest compounded quarterly for the months it stays in, the way banks and the post office calculate RDs. Good for goals 1–3 years away.</Note>
+            <Note>
+              Each instalment earns interest compounded quarterly for the months it stays in, the way banks and the post office calculate RDs. Good
+              for goals 1–3 years away.
+            </Note>
           </Card>
         </>
       ) : (
@@ -292,12 +326,20 @@ function PpfCalculator() {
   const [years, setYears] = useState<number>(15);
   const a = parseAmount(yearly);
   const r = parseNumber(rate);
-  const limitError = a !== null && (a > PPF_MAX_YEARLY || a < PPF_MIN_YEARLY) ? `PPF takes ${inr(PPF_MIN_YEARLY)} to ${inr(PPF_MAX_YEARLY)} a year.` : null;
+  const limitError =
+    a !== null && (a > PPF_MAX_YEARLY || a < PPF_MIN_YEARLY) ? `PPF takes ${inr(PPF_MIN_YEARLY)} to ${inr(PPF_MAX_YEARLY)} a year.` : null;
   const ok = !!a && r !== null && !limitError;
   const res = useMemo(() => (ok ? ppfMaturity(a!, r!, years) : null), [ok, a, r, years]);
   return (
     <>
-      <Field label="Deposit every year" prefix="₹" value={yearly} onChange={setYearly} error={limitError} hint="Up to ₹1.5 lakh a year; it counts towards 80C in the old tax regime." />
+      <Field
+        label="Deposit every year"
+        prefix="₹"
+        value={yearly}
+        onChange={setYearly}
+        error={limitError}
+        hint="Up to ₹1.5 lakh a year; it counts towards 80C in the old tax regime."
+      />
       <Field label="Interest rate" suffix="% a year" value={rate} onChange={setRate} hint="Set by the government every quarter." />
       <Choice
         label="Keep it for"
@@ -326,8 +368,6 @@ function PpfCalculator() {
 // -- loans -----------------------------------------------------------------------------
 
 function EmiCalculator() {
-  const theme = useTheme();
-  const t = useTone();
   const [amount, setAmount] = useState('30,00,000');
   const [rate, setRate] = useState('8.5');
   const [years, setYears] = useState('20');
@@ -351,7 +391,13 @@ function EmiCalculator() {
         onChange={setRate}
         hint="Home loans are usually 8–9.5%, car loans 9–11%, personal loans 11–16%."
       />
-      <Field label="Tenure" suffix="years" value={years} onChange={setYears} chips={['3', '5', '10', '15', '20', '30'].map((v) => ({ label: yrs(Number(v)), value: v }))} />
+      <Field
+        label="Tenure"
+        suffix="years"
+        value={years}
+        onChange={setYears}
+        chips={['3', '5', '10', '15', '20', '30'].map((v) => ({ label: yrs(Number(v)), value: v }))}
+      />
       {res ? (
         <>
           <ResultCard
@@ -365,13 +411,13 @@ function EmiCalculator() {
             <View style={{ gap: 6 }}>
               <StackedBar
                 parts={[
-                  { value: p!, color: theme.colors.primary },
-                  { value: res.a.totalInterest, color: t.expense },
+                  { value: p!, color: dark.chartTransfer },
+                  { value: res.a.totalInterest, color: dark.chartExpense },
                 ]}
               />
               <View style={{ flexDirection: 'row', gap: 16 }}>
-                <Legend color={theme.colors.primary} label={`Principal ${Math.round((p! / res.a.totalPaid) * 100)}%`} />
-                <Legend color={t.expense} label={`Interest ${Math.round((res.a.totalInterest / res.a.totalPaid) * 100)}%`} />
+                <Legend color={dark.chartTransfer} label={`Principal ${Math.round((p! / res.a.totalPaid) * 100)}%`} />
+                <Legend color={dark.chartExpense} label={`Interest ${Math.round((res.a.totalInterest / res.a.totalPaid) * 100)}%`} />
               </View>
             </View>
           </ResultCard>
@@ -385,7 +431,7 @@ function EmiCalculator() {
             columns={['Year', 'Principal', 'Interest', 'Owed after']}
             rows={res.years.map((row) => [row.year, inrC(row.principal), inrC(row.interest), inrC(row.balance)])}
           />
-          <Button icon="bank-minus" mode="outlined" onPress={() => router.push('/debts')}>
+          <Button icon="bank-minus" mode="tonal" onPress={() => router.push('/debts')} style={{ alignSelf: 'stretch' }}>
             Open the debt planner
           </Button>
         </>
@@ -434,7 +480,13 @@ function FireCalculator() {
   return (
     <>
       <Field label="Your age" suffix="years" value={age} onChange={setAge} integer />
-      <Field label="Monthly spending you want to keep" prefix="₹" value={expense} onChange={setExpense} hint="Prefilled from your last 3 months, when known." />
+      <Field
+        label="Monthly spending you want to keep"
+        prefix="₹"
+        value={expense}
+        onChange={setExpense}
+        hint="Prefilled from your last 3 months, when known."
+      />
       <Field
         label="Safe withdrawal rate"
         suffix="% a year"
@@ -506,7 +558,10 @@ function RetirementCalculator() {
     saved: parseAmount(saved || '0'),
   };
   const filled = Object.values(v).every((x) => x !== null);
-  const orderError = filled && !(v.age! < v.retireAge! && v.retireAge! < v.life! && v.life! <= 110) ? 'Ages should go: your age < retirement age < plan-till age.' : null;
+  const orderError =
+    filled && !(v.age! < v.retireAge! && v.retireAge! < v.life! && v.life! <= 110)
+      ? 'Ages should go: your age < retirement age < plan-till age.'
+      : null;
   const ok = filled && !orderError && v.expense! > 0;
   const res = useMemo(
     () =>
@@ -537,7 +592,13 @@ function RetirementCalculator() {
           <Field label="Plan till" value={life} onChange={setLife} integer />
         </View>
       </View>
-      <Field label="Monthly spending today" prefix="₹" value={expense} onChange={setExpense} hint="Prefilled from your last 3 months, when known. Leave out EMIs that end before you retire." />
+      <Field
+        label="Monthly spending today"
+        prefix="₹"
+        value={expense}
+        onChange={setExpense}
+        hint="Prefilled from your last 3 months, when known. Leave out EMIs that end before you retire."
+      />
       <Field label="Inflation" suffix="% a year" value={inflation} onChange={setInflation} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}>

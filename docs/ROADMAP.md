@@ -20,7 +20,7 @@ Offline has four weaknesses. Here is how the app handles each:
 |---|---|
 | Two phones must agree | Every change is recorded per field with a hybrid clock and merged without conflicts (see [ARCHITECTURE.md](ARCHITECTURE.md)). Each phone is also a live copy of the other. |
 | Lost/broken phone = lost data | Encrypted backup file (save to Drive/email/computer), a "last backup" warning on Home, and a weekly automatic backup inside the app. |
-| No bank feeds or live prices | Bank statements (PDF, Excel or CSV) can be imported, and bank/UPI SMS are read automatically on Android. Investment values are entered or imported. An optional NAV refresh (Phase 3) stays **off by default**. |
+| No bank feeds or live prices | Bank statements (PDF, Excel or CSV) can be imported, and bank/UPI SMS are read automatically on Android. Investment values are entered, or imported from a mutual fund CAS. An optional NAV refresh (Phase 3) stays **off by default**. |
 | No cloud AI by default | Insights are deterministic rules computed on the phone. The one exception is opt-in: the AI assistant can read an unusual statement's column layout with your own key (free Gemini / OpenRouter models work), after showing you the masked sample. On-device AI is optional, for phones that support it (Phase 4). |
 
 ## Phase 1 — MVP ✅ (built)
@@ -112,7 +112,23 @@ Offline has four weaknesses. Here is how the app handles each:
   - Net worth **trend** by month end, a breakdown (bank & cash, investments, property, cards & loans).
   - **Asset allocation** vs a target mix (default 60/30/10 equity/debt/gold, editable) with a rebalancing hint when a class is more than 5 points off.
   - **Maturing soon** list and a reminder a week before an FD/RD/bond matures.
-- Not built yet: CAMS/KFintech CAS import, insurance maturity reminders, the optional AMFI NAV refresh.
+- **Mutual fund CAS import** ✅ (built; More → Import mutual funds, or from Net worth):
+  - Reads the Consolidated Account Statement that CAMS or KFintech emails (every fund house, both RTAs), detailed or
+    summary, and opens it with the password chosen when asking for it. Read on the phone; nothing is uploaded.
+  - Each fund and folio goes to an investment: the one it was linked to before, one whose name matches, a new one
+    (mutual fund, asset class from the scheme name: liquid/debt/gilt… are debt, gold is gold; ELSS marked tax saver),
+    or is skipped. Several funds can share one investment. Fully redeemed funds are skipped unless already linked.
+  - Its **value** is the market value on the statement date. A **detailed** statement also brings every purchase,
+    SIP, stamp duty, redemption and IDCW payout, so the invested amount and **XIRR use the real dates** (reinvested
+    IDCW and bonus units move no money). A summary gives values, and the cost of the units held for a new investment.
+  - An investment whose SIPs are recorded as transfers from the bank only gets its **value** updated, so nothing is
+    counted twice. The review shows what changes for each investment before anything is saved.
+  - Import a new CAS now and then: funds are recognized, and a statement covering only the last few months joins onto
+    the history of earlier ones. Units held before a statement's start date count at their value on that day until a
+    statement "since inception" is imported.
+  - ELSS purchases from a CAS count towards 80C in the tax helper. Links sync to the partner; a private
+    investment's stay on the phone.
+- Not built yet: insurance maturity reminders, the optional AMFI NAV refresh.
 
 ## Phase 2 — Automation (Android)
 
@@ -139,11 +155,12 @@ Offline has four weaknesses. Here is how the app handles each:
 - **Bank / UPI / card SMS auto-capture** ✅ (built; More → Bank SMS auto-capture, Android app only):
   - A local Kotlin Expo module (`modules/sms-inbox`) reads new SMS and, when turning it on, optionally the last 30 days or
     6 months. Only bank senders (alphanumeric ids like VM-HDFCBK) are read; messages from people never are.
-  - **Sure messages are added by themselves** (all parts read, account known for those digits, category found, not a
-    duplicate); the rest wait in a **review list**. Older messages read at setup always wait for a review. Can be
-    switched to "review everything".
-  - A notification when a bank SMS arrives while the app is closed (the text is hidden when "hide amounts" is on); a
-    note in the app when one arrives while it is open; a "to review" card on Home.
+  - **Every new transaction is added by itself** as soon as the SMS arrives, **even with the app closed** (a headless
+    background task), with the best-guess account and category; an account is created for card or account digits
+    never seen before. Only possible duplicates wait in a **review list**. Older messages read at setup always wait
+    for a review. Can be switched to "review everything".
+  - An "added from bank SMS" notification when one is saved while the app is closed (the text is hidden when "hide
+    amounts" is on); a note in the app when one arrives while it is open; a "to review" card on Home.
   - Everything stays on the phone: SMS text is kept only in a phone-only table, never synced or backed up.
 - **Smarter categorization** ✅ (built; More → Category rules):
   - A category is suggested from, in order: **your rules**, **what you chose for that payee before** (recent choices
@@ -162,7 +179,28 @@ Offline has four weaknesses. Here is how the app handles each:
     merchant), never on a guess from similar payees.
   - Rules sync to the partner's phone; one made from a private account's transaction stays on this phone.
 - **One-tap Wi-Fi sync**: pair once by QR code, then the phones exchange the same encrypted change sets directly over home Wi-Fi.
-- **Subscription & recurring detection**: "You pay ₹649 to Netflix every month. Track it?"
+- **Recurring payment detection** ✅ (built; More → Recurring & bills → "Found in your payments", and an insight):
+  "You pay ₹649 to Netflix every month. Track it?"
+  - Looks at the last ~14 months of transactions not already made by a recurring rule (`src/domain/recurring-detect.ts`).
+    Payments are grouped by payee however the bank spells it (`NETFLIX.COM` = Netflix, reference numbers ignored), by
+    category when there is no merchant (a salary credit), and by the fund or loan for transfers (SIPs, RDs, EMIs).
+    Payments on the same day are added up (rent split into two UPI transfers).
+  - **Cadence** from the gaps: weekly, every 2 weeks, monthly (25–36 days apart, so a salary on the last working day
+    fits), quarterly, every 6 months or yearly. One skipped month in five is allowed. At least 3 payments (4 weekly; 2
+    for 6-monthly and yearly, at the same price). Stops being suggested once it is about 1.5 periods overdue.
+  - **Amount**: *steady* (the same every time, or one price change, shown as "Changed from ₹499") is recorded
+    automatically; *variable* (electricity, within ±50% of the usual) becomes a reminder at the usual amount, so the
+    real figure is entered. A plan hidden among other payments to the same place is found by its price (a ₹299 Airtel
+    pack among other Airtel payments, Amazon Prime among orders).
+  - Groceries, fuel, cabs, food delivery, dining, shopping, travel and gifts are habits, not bills, and are skipped
+    (known subscriptions like Swiggy One still count); so are interest, dividends, cashback and refunds, and transfers
+    other than into investments and loans. Payees an existing rule covers (same payee, same transfer account, or same
+    category at ±30% of the amount, active or paused) are not suggested again.
+  - **Track it** makes the rule in one tap (next date, day of month and frequency from the payments) and **links the past
+    payments** to it, so the cash-flow forecast no longer counts them as day-to-day spending on top of the bill. Tapping
+    the card opens the rule form filled in, to check first. **Not regular** hides the payee, with Undo; synced as
+    `recurringDismiss-<payee>`, or kept on the phone when the payments are in a private account.
+  - The Insights feed (and Home, when it ranks high enough) says how many regular payments aren't set up as bills.
 - **Home-screen widget**: month's spend and a quick-add button.
 - **Receipt scan**: on-device ML Kit text recognition fills in the amount and merchant.
 

@@ -1,80 +1,70 @@
 import { router, Stack } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Text, TouchableRipple, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { accountBalances, netWorth } from '@/repos/reports';
 import { listMembers } from '@/repos/setup';
 import { ACCOUNT_TYPES, accountIcon } from '@/seed/defaults';
-import { Card, CategoryAvatar, Money, muted } from '@/ui/components';
+import { CategoryAvatar, Money } from '@/ui/components';
 import { useQuery } from '@/ui/data';
+import { Button, HeroCard, ListGroup, ListRow, Overline } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { dark, layout, space, type } from '@/ui/tokens';
 
 export default function Accounts() {
-  const theme = useTheme();
+  const p = useTokens();
   const balances = useQuery((s) => accountBalances(s));
   const members = useQuery(listMembers);
-  const owner = (id: string | null) => (id ? members.find((m) => m.id === id)?.name ?? '' : 'Joint');
+  const owner = (id: string | null) => (id ? (members.find((m) => m.id === id)?.name ?? '') : 'Joint');
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: 'Accounts' }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
-          Net worth (what you have − what you owe)
-        </Text>
-        <Money value={netWorth(balances)} variant="headlineMedium" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
-        <Text variant="labelLarge" style={{ color: theme.colors.primary, marginTop: 4 }} onPress={() => router.push('/networth')}>
-          See breakdown, trend & investments ›
-        </Text>
-      </Card>
-      {ACCOUNT_TYPES.map((type) => {
-        const list = balances.filter((b) => b.account.type === type.type);
+      <HeroCard>
+        <Overline color={dark.inkMuted}>Net worth · what you have − what you owe</Overline>
+        <Money value={netWorth(balances)} hero style={{ color: dark.ink, fontSize: 40 }} />
+        <Button mode="text" icon="chart-areaspline" onPress={() => router.push('/networth')} style={styles.heroLink}>
+          Breakdown, trend & investments
+        </Button>
+      </HeroCard>
+      {ACCOUNT_TYPES.map((t) => {
+        const list = balances.filter((b) => b.account.type === t.type);
         if (!list.length) return null;
         return (
-          <View key={type.type} style={{ gap: 8 }}>
-            <Text variant="labelLarge" style={[muted(theme), { marginTop: 8 }]}>
-              {type.label}
-            </Text>
-            <Card padded={false}>
-              {list.map((b, i) => (
-                <TouchableRipple
-                  key={b.account.id}
-                  onPress={() =>
-                    b.account.type === 'investment'
-                      ? router.push({ pathname: '/networth/investment', params: { id: b.account.id } })
-                      : b.account.type === 'loan'
-                        ? router.push({ pathname: '/debts/loan', params: { id: b.account.id } })
-                        : router.push({ pathname: '/accounts/edit', params: { id: b.account.id } })
-                  }
-                  style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant } : undefined}
-                >
-                  <View style={styles.row}>
-                    <CategoryAvatar icon={accountIcon(b.account.type)} color={theme.colors.primary} size={36} />
-                    <View style={{ flex: 1 }}>
-                      <Text variant="bodyLarge" style={{ fontWeight: '600' }}>
-                        {b.account.name}
-                        {b.account.isPrivate ? '  🔒' : ''}
-                      </Text>
-                      <Text variant="bodySmall" style={muted(theme)}>
-                        {owner(b.account.ownerId)}
-                        {b.account.isPrivate ? ' · private to this phone' : ''}
-                      </Text>
-                    </View>
-                    <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} variant="bodyLarge" style={{ fontWeight: '600' }} />
-                  </View>
-                </TouchableRipple>
-              ))}
-            </Card>
-          </View>
+          <ListGroup key={t.type} title={t.label}>
+            {list.map((b) => (
+              <ListRow
+                key={b.account.id}
+                left={<CategoryAvatar icon={accountIcon(b.account.type)} color={p.mode === 'dark' ? p.lime : p.link} size={36} />}
+                title={`${b.account.name}${b.account.isPrivate ? '  🔒' : ''}`}
+                description={`${owner(b.account.ownerId)}${b.account.isPrivate ? ' · private to this phone' : ''}`}
+                right={
+                  <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} style={[type.amount, b.value < 0 ? null : { color: p.ink }]} />
+                }
+                chevron
+                onPress={() =>
+                  b.account.type === 'investment'
+                    ? router.push({ pathname: '/networth/investment', params: { id: b.account.id } })
+                    : b.account.type === 'loan'
+                      ? router.push({ pathname: '/debts/loan', params: { id: b.account.id } })
+                      : router.push({ pathname: '/accounts/edit', params: { id: b.account.id } })
+                }
+              />
+            ))}
+          </ListGroup>
         );
       })}
-      <Button mode="contained" icon="plus" style={{ marginTop: 12 }} onPress={() => router.push('/accounts/edit')}>
+      <Button mode="contained" icon="plus" style={styles.stretch} onPress={() => router.push('/accounts/edit')}>
         Add account
       </Button>
+      <Text style={[type.bodySm, { color: p.inkMuted, textAlign: 'center', marginTop: -space.md }]}>
+        Bank, cash, cards, wallets, investments and loans
+      </Text>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 8, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  heroLink: { marginLeft: -12, marginTop: -space.sm },
+  stretch: { alignSelf: 'stretch' },
 });

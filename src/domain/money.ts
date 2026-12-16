@@ -79,6 +79,17 @@ export function paiseToInput(paise: Paise): string {
   return `${rupees}.${String(fraction).padStart(2, '0')}`.replace(/0$/, '');
 }
 
+/**
+ * Groups a raw amount the way it is being typed, Indian style: "123456.5" → "1,23,456.5".
+ * Keeps a trailing "." and the decimals exactly as typed.
+ */
+export function formatAmountInput(raw: string): string {
+  if (!raw) return '';
+  const [int, frac] = raw.split('.');
+  const grouped = groupIndian(int.replace(/^0+(?=\d)/, '') || '0');
+  return frac === undefined ? grouped : `${grouped}.${frac}`;
+}
+
 /** Rounds a ratio to a whole percent; returns 0 when the denominator is 0. */
 export function percent(part: number, whole: number): number {
   if (!whole) return 0;

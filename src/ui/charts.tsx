@@ -1,12 +1,15 @@
-import { useState } from 'react';
-import { View } from 'react-native';
-import { BarChart, LineChart, PieChart } from 'react-native-gifted-charts';
-import { Text, useTheme } from 'react-native-paper';
+import { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedProps, useSharedValue, withSpring } from 'react-native-reanimated';
+import Svg, { Circle } from 'react-native-svg';
 
 import { formatINR } from '@/domain/money';
 
 import { useHideAmounts } from './data';
-import { styles as ui, useTone } from './components';
+import { spring } from './motion';
+import { useTokens } from './theme';
+import { type } from './tokens';
+import { AreaChart, ColumnChart, SegmentBar } from './viz';
 
 export interface Slice {
   value: number;
@@ -14,84 +17,88 @@ export interface Slice {
   label: string;
 }
 
-/** Category donut with the total in the middle. */
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+/** Category ring with the total in the middle; slices are separated by 2pt gaps and sweep in. */
 export function Donut({ slices, total, size = 170 }: { slices: Slice[]; total: number; size?: number }) {
-  const theme = useTheme();
+  const p = useTokens();
   const hidden = useHideAmounts();
-  const data = slices.length ? slices.map((s) => ({ value: s.value, color: s.color })) : [{ value: 1, color: theme.colors.surfaceVariant }];
+  const stroke = 16;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const sum = slices.reduce((s, x) => s + Math.max(0, x.value), 0);
+  const sweep = useSharedValue(0);
+  useEffect(() => {
+    sweep.set(0);
+    sweep.set(withSpring(1, spring.gentle));
+  }, [sum, sweep]);
+  let start = 0;
   return (
-    <PieChart
-      data={data}
-      donut
-      radius={size / 2}
-      innerRadius={size / 2 - 22}
-      innerCircleColor={theme.colors.surface}
-      centerLabelComponent={() => (
-        <View style={{ alignItems: 'center' }}>
-          <Text variant="labelMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-            Spent
-          </Text>
-          <Text variant="titleMedium" style={{ fontWeight: '700' }}>
-            {hidden ? '₹ ••••' : formatINR(total, { compact: true })}
-          </Text>
-        </View>
-      )}
+    <View style={{ width: size, height: size }} accessibilityRole="image" accessibilityLabel={slices.map((s) => `${s.label} ${Math.round((s.value / (sum || 1)) * 100)}%`).join(', ')}>
+      <Svg width={size} height={size}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={p.track} strokeWidth={stroke} fill="none" />
+        {sum > 0
+          ? slices.map((s, i) => {
+              const len = (Math.max(0, s.value) / sum) * c;
+              const at = start;
+              start += len;
+              return <Arc key={i} c={c} r={r} size={size} stroke={stroke} color={s.color} at={at} len={Math.max(0, len - (slices.length > 1 ? 2 : 0))} sweep={sweep} />;
+            })
+          : null}
+      </Svg>
+      <View style={[StyleSheet.absoluteFill, styles.center]}>
+        <Text style={[type.overline, { color: p.inkMuted, textTransform: 'uppercase' }]}>Spent</Text>
+        <Text style={[type.stat, { color: p.ink }]}>{hidden ? '₹ ••••' : formatINR(total, { compact: true })}</Text>
+      </View>
+    </View>
+  );
+}
+
+function Arc({
+  c,
+  r,
+  size,
+  stroke,
+  color,
+  at,
+  len,
+  sweep,
+}: {
+  c: number;
+  r: number;
+  size: number;
+  stroke: number;
+  color: string;
+  at: number;
+  len: number;
+  sweep: ReturnType<typeof useSharedValue<number>>;
+}) {
+  const props = useAnimatedProps(() => ({ strokeDasharray: [len * sweep.get(), c], strokeDashoffset: -at * sweep.get() }));
+  return (
+    <AnimatedCircle
+      cx={size / 2}
+      cy={size / 2}
+      r={r}
+      stroke={color}
+      strokeWidth={stroke}
+      fill="none"
+      transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      animatedProps={props}
     />
   );
 }
 
-/** Income vs expense bars for the last few months. */
-export function TrendBars({ data, width }: { data: { label: string; income: number; expense: number }[]; width: number }) {
-  const theme = useTheme();
-  const t = useTone();
-  const hidden = useHideAmounts();
-  const [selected, setSelected] = useState<number | null>(null);
-  const bars = data.flatMap((d, i) => [
-    {
-      value: d.income / 100,
-      label: d.label,
-      frontColor: selected === i || selected === null ? t.income : `${t.income}66`,
-      spacing: 4,
-      labelWidth: 40,
-      labelTextStyle: { color: theme.colors.onSurfaceVariant, fontSize: 11 },
-      onPress: () => setSelected(i === selected ? null : i),
-    },
-    {
-      value: d.expense / 100,
-      frontColor: selected === i || selected === null ? t.expense : `${t.expense}66`,
-      onPress: () => setSelected(i === selected ? null : i),
-    },
-  ]);
-  const max = Math.max(1, ...data.flatMap((d) => [d.income, d.expense])) / 100;
-  const barWidth = Math.max(8, Math.min(18, (width - 70) / (data.length * 2) - 12));
-  const sel = selected !== null ? data[selected] : null;
+/** Income vs spending columns for the last few months (`width` is measured; kept for callers). */
+export function TrendBars({ data }: { data: { label: string; income: number; expense: number }[]; width?: number }) {
+  const p = useTokens();
   return (
-    <View>
-      <BarChart
-        data={bars}
-        barWidth={barWidth}
-        spacing={barWidth + 4}
-        initialSpacing={10}
-        roundedTop
-        hideRules
-        noOfSections={3}
-        maxValue={max * 1.1}
-        yAxisThickness={0}
-        xAxisThickness={0}
-        yAxisLabelWidth={44}
-        yAxisTextStyle={{ color: theme.colors.onSurfaceVariant, fontSize: 10 }}
-        formatYLabel={(v) => (hidden ? '' : formatINR(Number(v) * 100, { compact: true }))}
-        height={150}
-        width={width - 60}
-        disableScroll
-        isAnimated
-      />
-      <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, marginTop: 6 }}>
-        {sel
-          ? `${sel.label}: earned ${hidden ? '••••' : formatINR(sel.income)} · spent ${hidden ? '••••' : formatINR(sel.expense)}`
-          : 'Tap a month for details. Green = income, red = spending.'}
-      </Text>
-    </View>
+    <ColumnChart
+      data={data.map((d) => ({ label: d.label, values: [d.income, d.expense] }))}
+      series={[
+        { name: 'Money in', color: p.chartIncome },
+        { name: 'Spent', color: p.chartExpense },
+      ]}
+    />
   );
 }
 
@@ -103,70 +110,15 @@ export function thin<T>(xs: T[], max = 12): T[] {
 }
 
 /** A value over time (net worth, a loan, the forecast balance), zoomed to its range so changes are visible. */
-export function NetWorthLine({ data, width, points = true }: { data: { label: string; value: number }[]; width: number; points?: boolean }) {
-  const theme = useTheme();
-  const hidden = useHideAmounts();
-  const values = data.map((d) => d.value / 100);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const pad = Math.max((max - min) * 0.15, Math.abs(max) * 0.02, 1);
-  const offset = min - pad > 0 ? Math.floor(min - pad) : 0;
-  const top = max + pad;
-  const negative = min < 0 ? min - pad : undefined;
-  const spacing = data.length > 1 ? Math.max(24, (width - 60 - 40) / (data.length - 1)) : 40;
-  return (
-    <View>
-      <LineChart
-        data={data.map((d) => ({ value: d.value / 100 }))}
-        areaChart
-        curved
-        color={theme.colors.primary}
-        thickness={2.5}
-        startFillColor={theme.colors.primary}
-        endFillColor={theme.colors.primary}
-        startOpacity={0.25}
-        endOpacity={0.02}
-        dataPointsColor={theme.colors.primary}
-        dataPointsRadius={3}
-        hideDataPoints={!points}
-        hideRules
-        noOfSections={3}
-        yAxisOffset={offset}
-        maxValue={top - offset}
-        mostNegativeValue={negative}
-        yAxisThickness={0}
-        xAxisThickness={0}
-        yAxisLabelWidth={50}
-        yAxisTextStyle={{ color: theme.colors.onSurfaceVariant, fontSize: 10 }}
-        formatYLabel={(v) => (hidden ? '' : formatINR(Number(v) * 100, { compact: true }))}
-        height={150}
-        width={width - 60}
-        spacing={spacing}
-        initialSpacing={18}
-        endSpacing={18}
-        disableScroll
-        isAnimated
-      />
-      {/* The library's x-axis labels drift from their points, so label the ends here. */}
-      <View style={[ui.row, { justifyContent: 'space-between', marginLeft: 50, marginTop: -16 }]}>
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-          {data[0]?.label}
-        </Text>
-        <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-          {data[data.length - 1]?.label}
-        </Text>
-      </View>
-    </View>
-  );
+export function NetWorthLine({ data, points = true, name }: { data: { label: string; value: number }[]; width?: number; points?: boolean; name?: string }) {
+  return <AreaChart data={data} points={points && data.length <= 12} name={name} />;
 }
 
 /** One stacked horizontal bar, e.g. equity / debt / gold. */
 export function StackedBar({ parts, height = 14 }: { parts: { value: number; color: string }[]; height?: number }) {
-  const theme = useTheme();
-  const total = parts.reduce((s, p) => s + Math.max(0, p.value), 0);
-  return (
-    <View style={[ui.row, { height, borderRadius: height / 2, overflow: 'hidden', backgroundColor: theme.colors.surfaceVariant }]}>
-      {total > 0 ? parts.map((p, i) => <View key={i} style={{ flex: Math.max(0, p.value) / total, backgroundColor: p.color, height }} />) : null}
-    </View>
-  );
+  return <SegmentBar parts={parts} height={height} />;
 }
+
+const styles = StyleSheet.create({
+  center: { alignItems: 'center', justifyContent: 'center', gap: 2 },
+});

@@ -7,6 +7,7 @@ import type { Store } from '@/db/store';
 import { DEVICE, isOnboarded } from '@/repos/setup';
 import {
   captureSettings,
+  describeAdded,
   disableCapture,
   enableCapture,
   ingestMessages,
@@ -36,6 +37,9 @@ interface ReadResult {
 declare class SmsInboxModule extends NativeModule<{ onMessage: (sms: RawSms) => void }> {
   readInbox(after: number, limit: number): Promise<ReadResult>;
   configure(enabled: boolean, notify: boolean, hideText: boolean, link: string): void;
+  /** Not in builds before background saving. */
+  setAutoAdd?(autoAdd: boolean): void;
+  notifyCaptured?(added: number, review: number, text: string): void;
   clearNotifications(): void;
 }
 
@@ -71,6 +75,7 @@ export function syncNativeSettings(store: Store): void {
   const s = captureSettings(store);
   try {
     native.configure(s.enabled, s.notify, store.getDevice(DEVICE.hideAmounts) === '1', Linking.createURL('/sms'));
+    native.setAutoAdd?.(s.autoAdd);
   } catch {
     // An older build without the module's latest functions: the app still reads the inbox when opened.
   }
@@ -95,7 +100,10 @@ export function turnOffCapture(store: Store): void {
   syncNativeSettings(store);
 }
 
-export interface ScanResult extends IngestResult {
+/** How many bank messages were kept and added (without the details of each). */
+export type CaptureCounts = Pick<IngestResult, 'kept' | 'autoAdded'>;
+
+export interface ScanResult extends CaptureCounts {
   /** Bank messages looked at. */
   read: number;
 }
@@ -150,12 +158,41 @@ export async function resyncSmsInbox(store: Store, backfill: Exclude<Backfill, '
 }
 
 /**
+ * A bank SMS that arrived while the app was closed, handed over by the native receiver
+ * (src/platform/sms-task.ts): saved, then an "added" (or "to review") notification.
+ */
+export async function captureInBackground(store: Store, sms: RawSms): Promise<IngestResult> {
+  if (!native || !isCaptureOn(store) || !isOnboarded(store)) return { kept: 0, autoAdded: 0, added: [] };
+  const r = ingestMessages(store, [sms]);
+  const review = r.kept - r.autoAdded;
+  if (r.kept) {
+    const last = r.added[r.added.length - 1];
+    const text = last ? describeAdded(store, last) : sms.body;
+    try {
+      native.notifyCaptured?.(r.autoAdded, review, text);
+    } catch {
+      // Saved all the same; the app shows it when opened.
+    }
+  }
+  return r;
+}
+
+/** The background task couldn't save the message: the "tap to review" notification instead, and the app reads it when opened. */
+export function notifyCaptureFailed(sms: RawSms): void {
+  try {
+    native?.notifyCaptured?.(0, 1, sms.body);
+  } catch {
+    // Nothing more to do: the next inbox read picks the message up.
+  }
+}
+
+/**
  * While the app runs: bank messages as they arrive, and a read of the inbox each time
  * the app comes back to the front. `onCaptured` hears about new ones.
  */
-export function startSmsWatcher(store: Store, onCaptured: (r: IngestResult) => void): () => void {
+export function startSmsWatcher(store: Store, onCaptured: (r: CaptureCounts) => void): () => void {
   if (!native) return () => undefined;
-  const report = (r: IngestResult) => {
+  const report = (r: CaptureCounts) => {
     if (r.kept) onCaptured(r);
   };
   const subs: (EventSubscription | { remove: () => void })[] = [

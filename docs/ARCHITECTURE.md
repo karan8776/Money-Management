@@ -5,7 +5,7 @@
 | Concern | Choice |
 |---|---|
 | App | Expo SDK 58 · React Native · TypeScript · Expo Router (file routes in `src/app/`) |
-| UI | React Native Paper (Material 3, light/dark), `react-native-gifted-charts` (SVG) |
+| UI | "Ink & Lime" design system in `src/ui` (tokens, Bricolage Grotesque + Inter, kit primitives, custom SVG + Reanimated charts, haptics), React Native Paper (MD3, re-themed from the tokens) for inputs and dialogs, FlashList for long lists |
 | Storage | `expo-sqlite` with **SQLCipher** + Drizzle ORM (schema in `src/db/schema.ts`, SQL migrations in `drizzle/`) |
 | Crypto | `@noble/hashes` (scrypt, SHA-256), `@noble/ciphers` (XChaCha20-Poly1305), `expo-crypto` for the secure RNG |
 | Device | `expo-secure-store` (Keystore), `expo-local-authentication`, `expo-notifications`, `expo-file-system`, `expo-sharing`, `expo-document-picker` |
@@ -28,15 +28,15 @@ src/
               category rules and suggestions
   sync/       hybrid logical clock, encrypted envelope, family sync & backup
   backup/     CSV export/import
-  import/     bank statements: file readers (CSV, .xlsx, .xls, HTML), column detection, narration parsing;
-              bank / card / UPI SMS parsing (sms.ts)
+  import/     bank statements: file readers (CSV, .xlsx, .xls, HTML, PDF), column detection, narration parsing;
+              bank / card / UPI SMS parsing (sms.ts); mutual fund CAS from CAMS / KFintech (cas.ts)
   platform/   device glue: secure storage, files/share sheet, reminders, lock, startup tasks, bank SMS reading (sms.ts)
-  ui/         theme, shared components, charts, React hooks (useQuery, useStore)
+  ui/         tokens, theme, kit/ (buttons, sheets, hero, keypad…), viz/ (charts), haptics, motion, React hooks (useQuery, useStore)
   seed/       default Indian categories and account types
 drizzle/      generated SQL migrations
 modules/
   sms-inbox/  local Expo module (Kotlin, Android only): reads the SMS inbox, passes new SMS to JS while the app is
-              open, and posts a "tap to review" notification for bank SMS that arrive while it is closed
+              open, and hands bank SMS that arrive while it is closed to a headless JS task that saves them
 ```
 
 `domain/`, `db/`, `repos/`, `sync/` and `backup/` do not import React Native, so they are unit-tested on Node.
@@ -53,6 +53,13 @@ Investments are accounts of type `investment` (with `invest_kind`, `asset_class`
 `rate_bp`). Their cost is the opening balance plus net transfers; their market value is the latest row in `valuations`
 (id `val-<account>-<date>`) plus every flow after that date. Any account can carry a `goal_id`; a goal's progress is the
 value of its linked accounts plus its `goal_contributions` (money set aside).
+
+A fund imported from a mutual fund CAS is linked to its account by the family setting `casFund:<hash of ISIN and
+folio>` (device_kv for a private account), holding `{ accountId, name, folio, isin, units, value, valueDate, history,
+useHistory }`. `history` is the fund's dated money in and out from detailed statements (`[date, paise]`, investor's side),
+merged statement by statement. When every fund linked to an account has a history and the account has no transfers of
+its own, `useHistory` is set: the opening balance becomes the net amount put in and returns (`investmentFlows`) and 80C
+use those dated flows instead of one opening amount. Otherwise the import only records a valuation.
 
 Loans and cards keep their rate in `rate_bp` and their EMI / monthly payment in `emi`; loans also have `loan_amount`
 and `loan_kind`. What is owed is the account balance. An EMI is stored as two rows: a transfer of the principal into
@@ -95,12 +102,21 @@ Phone-only tables:
    comes to the front, and takes new SMS live while the app is open.
 2. `repos/sms-inbox.ts` keeps the ones `parseBankMessage` reads as transactions and runs them through the same review
    as pasted text (`previewMessages`). A message without a date of its own gets the day it arrived.
-3. With "add sure ones automatically" on, a message is added without a review when the parse is complete, its account
-   was chosen for those digits before (or is named with them), it has a category (or the other account of a transfer),
-   and it is not a transaction already entered (`isSure`). Messages from before auto-capture was turned on always wait
-   for a review, so an opening balance that already includes them isn't counted twice.
-4. When the app is closed, a manifest receiver posts one notification for bank transactions; tapping it opens
-   `familymoney://sms`. With "hide amounts" on, the notification doesn't show the message.
+3. With "add automatically" on, every new transaction message is added without a review, with the app's best guess:
+   the account remembered or named for its digits, else the only account of its bank and type (never one named for
+   another bank), else an account created for its bank and digits ("Axis Bank ··9876", opening balance 0), which later
+   messages then match by name. The category is the suggested one, or none. Digits are remembered only for accounts
+   the app was sure of, so a guess never sticks. A message that looks like a transaction already entered (same account
+   and amount within 3 days) waits for a review, unless the match is another bank SMS with a different UPI/IMPS
+   reference (two ₹20 tea payments). Messages from before auto-capture was turned on always wait for a review, so an
+   opening balance that already includes them isn't counted twice.
+4. When the app is closed, the manifest receiver starts `SmsTaskService`, a React Native `HeadlessJsTaskService`.
+   React Native runs the task registered in `src/platform/sms-task.ts` (imported by the entry point, `index.ts`) with
+   no screen: it opens the database (`openStore`, shared with the screens if they are running), saves the message
+   and posts one "added from bank SMS" notification (counts add up until the app is opened). Android lets an app that
+   has just received an SMS start a service. If the service can't start, or auto-add is off, the receiver posts a
+   "tap to review" notification instead and the app reads the message from the inbox when it opens. Tapping either
+   opens `familymoney://sms`. With "hide amounts" on, notifications don't show the message or amount.
 
 ## Sync design
 
@@ -121,6 +137,7 @@ Phone-only tables:
    - imported statement rows `imp-<hash of account, date, amount, direction, reference or narration, n-th occurrence>`
    - transactions added from SMS `sms-<hash of bank, last digits, date, amount, direction, reference or message, n-th occurrence>`
    - valuations `val-<account>-<date>`, month-end surplus assignments `gc-<goal>-<period start>`
+   - CAS fund links `casFund:<hash of ISIN and folio>`
    - recurring EMIs into a loan `rec-<rule>-<date>` (principal) and `rec-<rule>-<date>-i` (interest)
 
    Two phones doing the same thing offline therefore converge to one row.
@@ -149,7 +166,7 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 227 unit tests.
+- `npm test`: 392 unit tests.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.
@@ -178,6 +195,11 @@ carries exactly the same change sets.
   - Tax inputs from real data: PPF/tax-saver/NPS contributions with SIPs due by 31 March, premiums by date and person
     (family floaters to the payer, employer cover left out), a joint home loan's interest and principal split with
     EMIs still due, rent, profiles per year carried from last year, the Home nudge (invest vs switch vs set up).
+  - Mutual fund CAS (made-up statements in the CAMS / KFintech layout, AES-locked): SIPs with stamp duty, redemptions
+    in brackets, IDCW paid and reinvested, scheme names over two lines, units held before the period, wrapped closing
+    figures, the summary layout; import creating investments with XIRR from the dated purchases, repeat imports changing
+    nothing, value-only updates for funds with their own transfers, several funds in one account, summary then detailed,
+    later statements joining the history, private links staying on the phone.
   - Goals and valuations syncing to a partner with private valuations kept home; full resend to an older app; changes
     for unknown tables kept.
 - `npm run typecheck`, `npm run lint`.
@@ -190,3 +212,17 @@ carries exactly the same change sets.
     in light and dark mode.
   - financial health before and after adding insurance (3 months imported by CSV), term and employer health policies,
     the Home card and the More menu, in light and dark mode.
+
+## Design system
+
+- **Tokens** (`src/ui/tokens.ts`): the dark and light palettes, spacing on a 4pt grid, radii, type scale, springs and durations. Contrast is unit-tested (`tokens.test.ts`). Category colors are user data and are only tinted for display (`categoryTint`), never rewritten.
+- **Theme** (`src/ui/theme.ts`): builds Paper's MD3 theme and the navigation theme from the tokens, so Paper widgets and `variant=` text follow the brand. `useTokens()` gives screens the active palette.
+- **Kit** (`src/ui/kit/`): the shared primitives. New screens build from these.
+  - Press and choose: Pressable (spring and haptic), Button (`contained`, `lime`, `tonal`, `outlined`, `text`; `danger`), IconButton, Chip, SegmentedControl, Toggle, Checkbox, CheckRow, RadioRow.
+  - Forms: Field (Paper's outlined TextInput, themed; pass `style={{ backgroundColor: p.raised }}` inside a Sheet), Hint (helper or error line), Section (overline title, card, footnote), Choices (a labelled wrap of chips), ToggleRow, SearchField.
+  - Layout and figures: HeroCard (always dark: colors worked out outside it use `dark.*`), Overline, StatGroup and StatTile, ListGroup and ListRow (`inset` for rows without an icon tile), IconTile, Callout, Sheet, AnimatedAmount, AmountPad.
+  - Notes: `useToast()` from `src/ui/toast.tsx` on pushed screens.
+- **Paper's place**: Paper stays only for TextInput (through Field; the amount entry and onboarding use it directly), Dialog and Portal, themed Text and the theme provider. Buttons, chips, checkboxes, segmented buttons, ripples, snackbars and helper text come from the kit.
+- **Press targets**: never put one press target inside another (it nests `<button>`s on the web and confuses screen readers). A row with a tick and an edit action uses two sibling Pressables; a card with its own button is not pressable itself.
+- **Charts** (`src/ui/viz/`): SVG + Reanimated columns, area line, segment bar and meters with scrubbing on the UI thread. Income, spending and transfers use teal, coral and violet (never green vs red).
+- **Feel**: `haptics.ts` maps semantic haptics (tap, select, key, tick, threshold, success, error) to Android and iOS; `motion.ts` holds the shared easing, springs and entrances. Theme mode and haptics are per-phone settings (`DEVICE.themeMode`, `DEVICE.haptics`), changed in More → Appearance & feel.

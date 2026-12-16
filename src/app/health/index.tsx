@@ -1,12 +1,14 @@
 import { router, Stack, type Href } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Text, TouchableRipple, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { today } from '@/domain/dates';
-import type { HealthArea, HealthAreaKey } from '@/domain/health';
+import type { HealthArea, HealthAreaKey, HealthBand } from '@/domain/health';
 import { healthReport } from '@/repos/health';
-import { Card, EmptyState, Icon, muted, ProgressBar, SectionTitle } from '@/ui/components';
+import { EmptyState, Icon, ProgressBar } from '@/ui/components';
 import { useHideAmounts, useQuery } from '@/ui/data';
+import { Button, Callout, type CalloutTone, HeroCard, ListGroup, Overline, Pressable, Section, wash } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { alpha, dark, layout, space, type } from '@/ui/tokens';
 import { maskAmounts } from '@/ui/format';
 import { BAND_LABEL, ScoreRing, useHealthColor } from '@/ui/score-ring';
 
@@ -26,20 +28,23 @@ const BAND_TEXT = {
   poor: 'Several basics are missing. Fix them one at a time, starting below.',
 } as const;
 
+/** Band colors inside the hero, which is always dark. */
+const HERO_BAND: Record<HealthBand, string> = { excellent: dark.positive, good: dark.positive, fair: dark.warning, poor: dark.negative };
+const FOCUS_TONE: Record<string, CalloutTone> = { poor: 'danger', ok: 'warning', good: 'success' };
+
 export default function FinancialHealth() {
-  const theme = useTheme();
+  const p = useTokens();
   const hidden = useHideAmounts();
-  const color = useHealthColor();
   const r = useQuery((s) => healthReport(s, today()));
   const focus = r.areas.find((a) => a.key === r.focus);
   const unknown = r.areas.filter((a) => a.status === 'unknown');
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }}>
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: 'Financial health' }} />
 
       {r.score === null ? (
-        <Card>
+        <Section>
           <EmptyState
             icon="heart-pulse"
             title="Not enough to score yet"
@@ -50,109 +55,92 @@ export default function FinancialHealth() {
               </Button>
             }
           />
-        </Card>
+        </Section>
       ) : (
-        <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 12 }}>
-          <View style={[styles.row, { gap: 16 }]}>
-            <ScoreRing
-              score={r.score}
-              color={color(r.band)}
-              track={`${theme.colors.onPrimaryContainer}22`}
-              textColor={theme.colors.onPrimaryContainer}
-              caption="out of 100"
-            />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text variant="headlineSmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }}>
-                {BAND_LABEL[r.band!]}
-              </Text>
-              <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
-                {BAND_TEXT[r.band!]}
-              </Text>
+        <HeroCard>
+          <View style={{ gap: space.lg }}>
+            <View style={[styles.row, { gap: space.lg }]}>
+              <ScoreRing score={r.score} color={HERO_BAND[r.band!]} track={alpha(dark.ink, 0.14)} textColor={dark.ink} caption="out of 100" />
+              <View style={{ flex: 1, gap: space.xs }}>
+                <Overline color={dark.inkMuted}>Financial health</Overline>
+                <Text style={[type.headline, { color: dark.ink }]}>{BAND_LABEL[r.band!]}</Text>
+                <Text style={[type.bodySm, { color: dark.inkMuted }]}>{BAND_TEXT[r.band!]}</Text>
+              </View>
             </View>
+            <Text style={[type.bodySm, { color: dark.inkMuted }]}>
+              {r.basis === 'current'
+                ? 'Based on this month so far. It settles once a full month is recorded.'
+                : `Based on the last ${r.input.months === 1 ? 'month' : `${r.input.months} months`} and today’s balances.`}
+              {unknown.length ? ` ${unknown.map((a) => a.label).join(' and ')} not scored yet.` : ''}
+            </Text>
           </View>
-          <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.85 }}>
-            {r.basis === 'current'
-              ? 'Based on this month so far. It settles once a full month is recorded.'
-              : `Based on the last ${r.input.months === 1 ? 'month' : `${r.input.months} months`} and today’s balances.`}
-            {unknown.length ? ` ${unknown.map((a) => a.label).join(' and ')} not scored yet.` : ''}
-          </Text>
-        </Card>
+        </HeroCard>
       )}
 
       {focus ? (
-        <Card style={{ gap: 8, borderColor: color(focus.status), borderWidth: 1 }}>
-          <View style={[styles.row, { gap: 8 }]}>
-            <Icon name="flag-checkered" color={color(focus.status)} size={20} />
-            <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-              Your next step: {focus.label.toLowerCase()}
-            </Text>
-          </View>
-          <Text variant="bodyMedium">{maskAmounts(focus.action, hidden)}</Text>
-          <Button mode="contained-tonal" style={{ alignSelf: 'flex-start' }} onPress={() => router.push(AREA_LINK[focus.key].href)}>
-            {`Open ${AREA_LINK[focus.key].label}`}
-          </Button>
-        </Card>
+        <Callout
+          tone={FOCUS_TONE[focus.status] ?? 'brand'}
+          icon="flag-checkered"
+          title={`Your next step: ${focus.label.toLowerCase()}`}
+          body={maskAmounts(focus.action, hidden)}
+          actions={
+            <Button mode="tonal" icon="arrow-right" onPress={() => router.push(AREA_LINK[focus.key].href)}>
+              {`Open ${AREA_LINK[focus.key].label}`}
+            </Button>
+          }
+        />
       ) : null}
 
-      <SectionTitle title="How it’s worked out" />
-      <Card padded={false}>
-        {r.areas.map((a, i) => (
-          <AreaRow key={a.key} area={a} first={i === 0} hidden={hidden} />
+      <ListGroup title="How it’s worked out">
+        {r.areas.map((a) => (
+          <AreaRow key={a.key} area={a} hidden={hidden} />
         ))}
-      </Card>
+      </ListGroup>
 
-      <Text variant="bodySmall" style={[muted(theme), { paddingHorizontal: 4 }]}>
-        Each area is scored 0–100 and weighted: savings rate 25%, emergency fund 20%, loans & EMIs 20%, insurance 20%, investing 15%. Areas
-        without enough data are left out. Targets: keep 20–30% of income, 6 months of expenses in cash, EMIs under 30% of income, term cover of
-        10× yearly income plus loans, health cover of ₹5 lakh a person (₹10 lakh at least), and invest 15–20% of income. This is general
-        guidance, not financial advice.
+      <Text style={[type.bodySm, { color: p.inkMuted, paddingHorizontal: space.xs }]}>
+        Each area is scored 0–100 and weighted: savings rate 25%, emergency fund 20%, loans & EMIs 20%, insurance 20%, investing 15%. Areas without
+        enough data are left out. Targets: keep 20–30% of income, 6 months of expenses in cash, EMIs under 30% of income, term cover of 10× yearly
+        income plus loans, health cover of ₹5 lakh a person (₹10 lakh at least), and invest 15–20% of income. This is general guidance, not financial
+        advice.
       </Text>
     </ScrollView>
   );
 }
 
-function AreaRow({ area, first, hidden }: { area: HealthArea; first: boolean; hidden: boolean }) {
-  const theme = useTheme();
+function AreaRow({ area, hidden }: { area: HealthArea; hidden: boolean }) {
+  const p = useTokens();
   const color = useHealthColor()(area.status);
   return (
-    <TouchableRipple onPress={() => router.push(AREA_LINK[area.key].href)}>
-      <View style={[styles.area, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}>
-        <View style={[styles.row, { gap: 12 }]}>
-          <View style={[styles.areaIcon, { backgroundColor: `${color}1F` }]}>
-            <Icon name={area.icon} color={color} size={20} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text variant="bodyLarge" style={{ fontWeight: '600' }}>
-              {area.label}
-            </Text>
-            <Text variant="bodySmall" style={muted(theme)} numberOfLines={1}>
-              {maskAmounts(area.value, hidden)} · {area.weight}% of score
-            </Text>
-          </View>
-          <Text variant="titleMedium" style={{ fontWeight: '800', color, fontVariant: ['tabular-nums'] }}>
-            {area.score === null ? '—' : area.score}
+    <Pressable onPress={() => router.push(AREA_LINK[area.key].href)} scaleTo={0.985} style={styles.area} accessibilityRole="button">
+      <View style={[styles.row, { gap: 14 }]}>
+        <View style={[styles.areaIcon, { backgroundColor: wash(color, p.mode) }]}>
+          <Icon name={area.icon} color={color} size={20} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[type.titleSm, { color: p.ink, fontSize: 15 }]}>{area.label}</Text>
+          <Text style={[type.bodySm, { color: p.inkMuted }]} numberOfLines={1}>
+            {maskAmounts(area.value, hidden)} · {area.weight}% of score
           </Text>
         </View>
-        {area.score !== null ? <ProgressBar value={area.score} color={color} /> : null}
-        <Text variant="bodyMedium" style={muted(theme)}>
-          {maskAmounts(area.detail, hidden)}
-        </Text>
+        <Text style={[type.stat, { fontSize: 20, color, fontVariant: ['tabular-nums'] }]}>{area.score === null ? '—' : area.score}</Text>
+      </View>
+      <View style={{ paddingLeft: 50, gap: space.sm }}>
+        {area.score !== null ? <ProgressBar value={area.score} color={color} height={6} /> : null}
+        <Text style={[type.bodySm, { color: p.inkMuted }]}>{maskAmounts(area.detail, hidden)}</Text>
         {area.action ? (
           <View style={[styles.row, { gap: 6, alignItems: 'flex-start' }]}>
-            <Icon name="arrow-right-circle-outline" size={18} color={theme.colors.primary} />
-            <Text variant="bodyMedium" style={{ flex: 1 }}>
-              {maskAmounts(area.action, hidden)}
-            </Text>
+            <Icon name="arrow-right-circle-outline" size={18} color={p.mode === 'dark' ? p.lime : p.link} />
+            <Text style={[type.bodySm, { flex: 1, color: p.ink }]}>{maskAmounts(area.action, hidden)}</Text>
           </View>
         ) : null}
       </View>
-    </TouchableRipple>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  area: { padding: 16, gap: 8 },
-  areaIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  area: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
+  areaIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

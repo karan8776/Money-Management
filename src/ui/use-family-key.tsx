@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { Button, Dialog, HelperText, Portal, Text, TextInput } from 'react-native-paper';
+import { Dialog, Portal, Text } from 'react-native-paper';
 
 import { getFamilyKey, rememberFamilyKey } from '@/platform/family-key';
 import { familyId } from '@/repos/setup';
 
 import { useStore } from './data';
+import { Button, Field, Hint } from './kit';
 
 /**
  * Returns `withKey(fn)`: runs fn with the cached family key, or first asks for
@@ -50,10 +51,10 @@ export function useFamilyKey() {
         <Dialog.Title>Family passphrase</Dialog.Title>
         <Dialog.Content style={{ gap: 8 }}>
           <Text variant="bodyMedium">Enter the passphrase you chose when creating the family. It is needed once on this phone.</Text>
-          <TextInput mode="outlined" label="Passphrase" secureTextEntry value={pass} onChangeText={setPass} autoCapitalize="none" />
-          {error ? <HelperText type="error">{error}</HelperText> : null}
+          <Field label="Passphrase" autoFocus secureTextEntry value={pass} onChangeText={setPass} autoCapitalize="none" />
+          <Hint error>{error}</Hint>
         </Dialog.Content>
-        <Dialog.Actions>
+        <Dialog.Actions style={{ gap: 8 }}>
           <Button onPress={() => setOpen(false)}>Cancel</Button>
           <Button mode="contained" loading={busy} disabled={!pass || busy} onPress={submit}>
             Continue

@@ -1,7 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, HelperText, Switch, Text, useTheme } from 'react-native-paper';
 
 import { today } from '@/domain/dates';
 import { formatINR, paiseToInput } from '@/domain/money';
@@ -22,9 +21,11 @@ import {
 } from '@/repos/tax';
 import { listMembers } from '@/repos/setup';
 import { Choice, Field, Note, parseAmount } from '@/ui/calc-kit';
-import { Card, muted, SectionTitle } from '@/ui/components';
 import { useHideAmounts, useStore } from '@/ui/data';
+import { Button, Callout, Hint, Section, ToggleRow } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
+import { useTokens } from '@/ui/theme';
+import { layout, space } from '@/ui/tokens';
 
 type AmountKey =
   | 'salary'
@@ -62,7 +63,7 @@ const chipValue = (paise: number) => paiseToInput(Math.round(paise / 100) * 100)
 
 export default function EditTax() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const hidden = useHideAmounts();
   const params = useLocalSearchParams<{ id: string; year?: string }>();
   const todayISO = today();
@@ -160,142 +161,158 @@ export default function EditTax() {
   );
 
   const takeHomeChip =
-    hints.takeHomeYear > 0 && !hidden ? [{ label: `Take-home × 12: ${formatINR(hints.takeHomeYear, { compact: true })}`, value: chipValue(hints.takeHomeYear) }] : undefined;
+    hints.takeHomeYear > 0 && !hidden
+      ? [{ label: `Take-home × 12: ${formatINR(hints.takeHomeYear, { compact: true })}`, value: chipValue(hints.takeHomeYear) }]
+      : undefined;
   const interestFound = hints.interest + hints.dividends;
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: `${member.name}: tax ${fy.label}` }} />
       {saved?.from === 'last' ? (
-        <Card style={{ backgroundColor: theme.colors.secondaryContainer, borderColor: 'transparent' }}>
-          <Text variant="bodyMedium" style={{ color: theme.colors.onSecondaryContainer }}>
-            Filled in from last year. Update the salary and anything that changed, then save.
-          </Text>
-        </Card>
+        <Callout tone="brand" icon="history" title="Filled in from last year" body="Update the salary and anything that changed, then save." />
       ) : null}
 
-      <SectionTitle title="About you" />
-      <Choice
-        label="Age during the year"
-        value={age}
-        onChange={setAge}
-        options={[
-          { label: 'Under 60', value: 'below60' },
-          { label: '60–79', value: 'senior' },
-          { label: '80 or more', value: 'super' },
-        ]}
-      />
-      <Choice<'new' | 'old' | 'unsure'>
-        label="Regime your employer deducts tax under"
-        value={declared ?? 'unsure'}
-        onChange={(v) => setDeclared(v === 'unsure' ? null : v)}
-        options={[
-          { label: 'Not sure', value: 'unsure' },
-          { label: 'New (the default)', value: 'new' },
-          { label: 'Old', value: 'old' },
-        ]}
-      />
+      <Section title="About you">
+        <Choice
+          label="Age during the year"
+          value={age}
+          onChange={setAge}
+          options={[
+            { label: 'Under 60', value: 'below60' },
+            { label: '60–79', value: 'senior' },
+            { label: '80 or more', value: 'super' },
+          ]}
+        />
+        <Choice<'new' | 'old' | 'unsure'>
+          label="Regime your employer deducts tax under"
+          value={declared ?? 'unsure'}
+          onChange={(v) => setDeclared(v === 'unsure' ? null : v)}
+          options={[
+            { label: 'Not sure', value: 'unsure' },
+            { label: 'New (the default)', value: 'new' },
+            { label: 'Old', value: 'old' },
+          ]}
+        />
+      </Section>
 
-      <SectionTitle title="Salary for the year" />
-      {field(
-        'salary',
-        'Gross salary',
-        hints.takeHome
-          ? `From Form 16 or payslip × 12, before any deductions. Your take-home salary recorded this year is ${inr(hints.takeHome)} over ${hints.takeHomeMonths} month${hints.takeHomeMonths === 1 ? '' : 's'}; gross is higher (it includes EPF, tax and professional tax).`
-          : 'From Form 16, or your monthly gross on the payslip × 12, before any deductions.',
-        takeHomeChip,
-      )}
-      {field('basic', 'Basic + DA (optional)', 'Needed for the HRA exemption and the employer NPS limit.')}
-      {field('hra', 'HRA received', 'The house rent allowance in your salary for the year.')}
-      <View style={[styles.row, { gap: 12 }]}>
-        <View style={{ flex: 1 }}>
-          <Text variant="bodyLarge">Living in a metro</Text>
-          <Text variant="bodySmall" style={muted(theme)}>
-            {`${rules.hraMetroCities.join(', ')}: HRA up to 50% of basic instead of 40%.`}
-          </Text>
-        </View>
-        <Switch value={metro} onValueChange={setMetro} />
-      </View>
-      {override('rent', 'Rent paid for the year', 'Used for HRA. Rent over ₹1 lakh a year needs your landlord’s PAN.')}
-      {field('professionalTax', 'Professional tax', 'Deducted by your employer in most states; up to ₹2,500 a year.', [{ label: '₹2,500', value: '2500' }])}
-      {field('employerNps', 'Employer’s NPS contribution', 'If your employer pays into NPS for you (80CCD(2)): allowed in both regimes.')}
+      <Section title="Salary for the year">
+        {field(
+          'salary',
+          'Gross salary',
+          hints.takeHome
+            ? `From Form 16 or payslip × 12, before any deductions. Your take-home salary recorded this year is ${inr(hints.takeHome)} over ${hints.takeHomeMonths} month${hints.takeHomeMonths === 1 ? '' : 's'}; gross is higher (it includes EPF, tax and professional tax).`
+            : 'From Form 16, or your monthly gross on the payslip × 12, before any deductions.',
+          takeHomeChip,
+        )}
+        {field('basic', 'Basic + DA (optional)', 'Needed for the HRA exemption and the employer NPS limit.')}
+        {field('hra', 'HRA received', 'The house rent allowance in your salary for the year.')}
+        <ToggleRow
+          title="Living in a metro"
+          description={`${rules.hraMetroCities.join(', ')}: HRA up to 50% of basic instead of 40%.`}
+          value={metro}
+          onValueChange={setMetro}
+        />
+        {override('rent', 'Rent paid for the year', 'Used for HRA. Rent over ₹1 lakh a year needs your landlord’s PAN.')}
+        {field('professionalTax', 'Professional tax', 'Deducted by your employer in most states; up to ₹2,500 a year.', [
+          { label: '₹2,500', value: '2500' },
+        ])}
+        {field('employerNps', 'Employer’s NPS contribution', 'If your employer pays into NPS for you (80CCD(2)): allowed in both regimes.')}
+      </Section>
 
-      <SectionTitle title="Other income" />
-      {field(
-        'otherIncome',
-        'Interest, dividends and other income',
-        interestFound ? `Recorded this year: ${inr(interestFound)} of interest and dividends.` : 'FD and savings interest, dividends, freelance income taxed at slab rates.',
-        interestFound && !hidden ? [{ label: `Use ${formatINR(interestFound, { compact: true })}`, value: chipValue(interestFound) }] : undefined,
-      )}
-      {field(
-        'savingsInterest',
-        age === 'below60' ? '…of which savings account interest' : '…of which bank and post-office interest',
-        age === 'below60' ? 'Up to ₹10,000 is deductible (80TTA).' : 'Up to ₹50,000 is deductible for seniors (80TTB).',
-      )}
-      {field(
-        'rentReceived',
-        'Rent received',
-        hints.rentReceived ? `Recorded this year: ${inr(hints.rentReceived)}. 30% is deducted for repairs.` : 'From a house you let out. 30% is deducted for repairs.',
-        hints.rentReceived && !hidden ? [{ label: `Use ${formatINR(hints.rentReceived, { compact: true })}`, value: chipValue(hints.rentReceived) }] : undefined,
-      )}
+      <Section title="Other income">
+        {field(
+          'otherIncome',
+          'Interest, dividends and other income',
+          interestFound
+            ? `Recorded this year: ${inr(interestFound)} of interest and dividends.`
+            : 'FD and savings interest, dividends, freelance income taxed at slab rates.',
+          interestFound && !hidden ? [{ label: `Use ${formatINR(interestFound, { compact: true })}`, value: chipValue(interestFound) }] : undefined,
+        )}
+        {field(
+          'savingsInterest',
+          age === 'below60' ? '…of which savings account interest' : '…of which bank and post-office interest',
+          age === 'below60' ? 'Up to ₹10,000 is deductible (80TTA).' : 'Up to ₹50,000 is deductible for seniors (80TTB).',
+        )}
+        {field(
+          'rentReceived',
+          'Rent received',
+          hints.rentReceived
+            ? `Recorded this year: ${inr(hints.rentReceived)}. 30% is deducted for repairs.`
+            : 'From a house you let out. 30% is deducted for repairs.',
+          hints.rentReceived && !hidden
+            ? [{ label: `Use ${formatINR(hints.rentReceived, { compact: true })}`, value: chipValue(hints.rentReceived) }]
+            : undefined,
+        )}
+      </Section>
 
-      <SectionTitle title="80C, 80D and loans" />
-      <Text variant="bodySmall" style={muted(theme)}>
-        Worked out from your records. Type an amount only to replace what was found, e.g. EPF from your payslip.
-      </Text>
-      {override('epf', 'EPF / VPF: your share', 'EPF deducted from salary isn’t in your records: use the yearly figure from your payslip.')}
-      {override('ppf', 'PPF')}
-      {override('taxSaver', 'ELSS, tax-saver FD, NSC, SSY')}
-      {override('lifePremiums', 'Life insurance premiums')}
-      {override('homePrincipal', 'Home loan principal')}
-      {field('extra80C', 'Other 80C: children’s tuition fees, stamp duty…', 'Tuition fees for up to two children, stamp duty on a new home, and other 80C items.')}
-      {override('nps', 'NPS: your own contribution', 'Up to ₹50,000 extra (80CCD(1B)); anything above joins 80C.')}
-      {override('healthPremiums', 'Health insurance: you, spouse, children', 'Employer group cover is left out.')}
-      {field('parentsHealth', 'Health insurance for parents')}
-      <View style={[styles.row, { gap: 12 }]}>
-        <View style={{ flex: 1 }}>
-          <Text variant="bodyLarge">A parent is 60 or older</Text>
-          <Text variant="bodySmall" style={muted(theme)}>
-            Raises the parents’ limit from ₹25,000 to ₹50,000.
-          </Text>
-        </View>
-        <Switch value={parentsSenior} onValueChange={setParentsSenior} />
-      </View>
-      {field('checkup', 'Preventive health check-ups', 'Up to ₹5,000, within the 80D limit.')}
-      {override('homeInterest', 'Home loan interest (self-occupied)', 'Up to ₹2 lakh (24(b)), old regime only.')}
-      {override('educationInterest', 'Education loan interest', 'No limit (80E), for up to 8 years.')}
-      {field('otherDeductions', 'Donations (80G) and other deductions', 'Enter the deductible amount: 50% or 100% of the donation depending on the charity.')}
+      <Section title="80C, 80D and loans">
+        <Note icon="auto-fix">Worked out from your records. Type an amount only to replace what was found, e.g. EPF from your payslip.</Note>
+        {override('epf', 'EPF / VPF: your share', 'EPF deducted from salary isn’t in your records: use the yearly figure from your payslip.')}
+        {override('ppf', 'PPF')}
+        {override('taxSaver', 'ELSS, tax-saver FD, NSC, SSY')}
+        {override('lifePremiums', 'Life insurance premiums')}
+        {override('homePrincipal', 'Home loan principal')}
+        {field(
+          'extra80C',
+          'Other 80C: children’s tuition fees, stamp duty…',
+          'Tuition fees for up to two children, stamp duty on a new home, and other 80C items.',
+        )}
+        {override('nps', 'NPS: your own contribution', 'Up to ₹50,000 extra (80CCD(1B)); anything above joins 80C.')}
+        {override('healthPremiums', 'Health insurance: you, spouse, children', 'Employer group cover is left out.')}
+        {field('parentsHealth', 'Health insurance for parents')}
+        <ToggleRow
+          title="A parent is 60 or older"
+          description="Raises the parents’ limit from ₹25,000 to ₹50,000."
+          value={parentsSenior}
+          onValueChange={setParentsSenior}
+        />
+        {field('checkup', 'Preventive health check-ups', 'Up to ₹5,000, within the 80D limit.')}
+        {override('homeInterest', 'Home loan interest (self-occupied)', 'Up to ₹2 lakh (24(b)), old regime only.')}
+        {override('educationInterest', 'Education loan interest', 'No limit (80E), for up to 8 years.')}
+        {field(
+          'otherDeductions',
+          'Donations (80G) and other deductions',
+          'Enter the deductible amount: 50% or 100% of the donation depending on the charity.',
+        )}
+      </Section>
 
-      <SectionTitle title="Tax already paid" />
-      {field(
-        'taxPaid',
-        'TDS and advance tax for the year',
-        'From your payslips (TDS so far) or Form 26AS / AIS.',
-        hints.taxesRecorded && !hidden ? [{ label: `Taxes recorded: ${formatINR(hints.taxesRecorded, { compact: true })}`, value: chipValue(hints.taxesRecorded) }] : undefined,
-      )}
+      <Section title="Tax already paid">
+        {field(
+          'taxPaid',
+          'TDS and advance tax for the year',
+          'From your payslips (TDS so far) or Form 26AS / AIS.',
+          hints.taxesRecorded && !hidden
+            ? [{ label: `Taxes recorded: ${formatINR(hints.taxesRecorded, { compact: true })}`, value: chipValue(hints.taxesRecorded) }]
+            : undefined,
+        )}
+      </Section>
 
-      {error ? <HelperText type="error">{error}</HelperText> : null}
-      <Button mode="contained" onPress={save} contentStyle={{ paddingVertical: 6 }} style={{ marginTop: 8 }}>
-        Save and compare
-      </Button>
-      {saved?.from === 'this' ? (
-        <Button
-          textColor={theme.colors.error}
-          onPress={() => {
-            if (!confirmDelete) return setConfirmDelete(true);
-            deleteTaxProfile(store, params.id, fy.startYear);
-            goBack();
-          }}
-        >
-          {confirmDelete ? 'Tap again to remove' : `Remove ${fy.label} details`}
+      <View style={{ gap: space.md }}>
+        <Hint error>{error}</Hint>
+        <Button mode="contained" icon="scale-balance" onPress={save} style={{ alignSelf: 'stretch' }}>
+          Save and compare
         </Button>
-      ) : null}
+        {saved?.from === 'this' ? (
+          <Button
+            danger
+            icon="delete-outline"
+            style={{ alignSelf: 'center' }}
+            onPress={() => {
+              if (!confirmDelete) return setConfirmDelete(true);
+              deleteTaxProfile(store, params.id, fy.startYear);
+              goBack();
+            }}
+          >
+            {confirmDelete ? 'Tap again to remove' : `Remove ${fy.label} details`}
+          </Button>
+        ) : null}
+      </View>
       <Note>Saved for your family and synced to your partner’s phone like other family settings.</Note>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center' },
+  screen: { padding: layout.screenMargin, gap: space.xxl, paddingBottom: 48, maxWidth: 640, width: '100%', alignSelf: 'center' },
 });

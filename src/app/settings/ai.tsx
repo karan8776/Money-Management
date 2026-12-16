@@ -1,24 +1,27 @@
 import { Stack } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, Dialog, HelperText, Portal, Searchbar, Snackbar, Switch, Text, TextInput, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { complete, listModels, preset, PROVIDERS, type ModelInfo, type ProviderId } from '@/ai/providers';
 import { aiSettings, deleteAiKey, getAiKey, saveAiSettings, setAiKey, withProvider, type AiSettings } from '@/ai/settings';
-import { Card, Icon, muted } from '@/ui/components';
+import { Icon } from '@/ui/components';
 import { useStore } from '@/ui/data';
+import { Button, Chip, Field, Hint, IconTile, Pressable, SearchField, Section, Sheet, Toggle } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { useToast } from '@/ui/toast';
+import { layout, radius, space, type } from '@/ui/tokens';
 
 /** Settings → AI assistant: pick any provider and model, free ones first, and add the API key. */
 export default function AiSettingsScreen() {
   const store = useStore();
-  const theme = useTheme();
+  const t = useTokens();
   const [settings, setSettings] = useState<AiSettings>(() => aiSettings(store));
   const [key, setKey] = useState('');
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [busy, setBusy] = useState<'test' | 'models' | null>(null);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const { show: setMessage, toast } = useToast({ duration: 6000 });
   const p = preset(settings.provider);
 
   useEffect(() => {
@@ -86,109 +89,129 @@ export default function AiSettingsScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
       <Stack.Screen options={{ title: 'AI assistant' }} />
       <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-        <Card style={{ gap: 8 }}>
+        <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.hairline }]}>
           <View style={styles.row}>
-            <Icon name="robot-outline" color={theme.colors.primary} size={26} />
-            <Text variant="titleMedium" style={{ fontWeight: '700', flex: 1 }}>
-              AI help for imports and bank SMS
-            </Text>
-            <Switch value={settings.enabled} onValueChange={(v) => update({ ...settings, enabled: v })} />
+            <IconTile icon="robot-outline" size={48} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[type.overline, { color: t.inkMuted }]}>{settings.enabled ? `ON · ${settings.model || p.label}` : 'OFF'}</Text>
+              <Text style={[type.title, { color: t.ink }]}>AI help for imports and bank SMS</Text>
+            </View>
+            <Toggle value={settings.enabled} onValueChange={(v) => update({ ...settings, enabled: v })} accessibilityLabel="AI assistant" />
           </View>
-          <Text variant="bodySmall" style={muted(theme)}>
-            Statements and bank SMS are read on this phone first. When a file has an unusual layout, an AI model can work out its
-            columns; for bank messages the app isn’t sure of, it can suggest the payee, account, category and transfers. You see exactly
-            what is sent before it goes, with account, card and reference numbers, emails, balances and name or address lines hidden.
-            Nothing is sent unless you tap Send, and nothing is added until you check it.
+          <Text style={[type.bodySm, { color: t.inkMuted }]}>
+            Statements and bank SMS are read on this phone first. When a file has an unusual layout, an AI model can work out its columns; for bank
+            messages the app isn’t sure of, it can suggest the payee, account, category and transfers.
           </Text>
-        </Card>
-
-        <Text variant="labelLarge" style={styles.label}>
-          Provider
-        </Text>
-        <View style={styles.chips}>
-          {PROVIDERS.map((x) => (
-            <Chip
-              key={x.id}
-              selected={x.id === settings.provider}
-              mode={x.id === settings.provider ? 'flat' : 'outlined'}
-              icon={x.id === settings.provider ? 'check' : x.free ? 'gift-outline' : undefined}
-              onPress={() => {
-                setModels(null);
-                update(withProvider(settings, x.id as ProviderId));
-              }}
-            >
-              {x.free ? `${x.label} · free` : x.label}
-            </Chip>
-          ))}
+          <View style={styles.promises}>
+            {[
+              ['eye-check-outline', 'You see exactly what is sent, with account, card and reference numbers, emails, balances and names hidden.'],
+              ['hand-back-right-outline', 'Nothing is sent unless you tap Send, and nothing is added until you check it.'],
+            ].map(([icon, text]) => (
+              <View key={icon} style={styles.promise}>
+                <Icon name={icon} size={18} color={t.mode === 'dark' ? t.lime : t.link} />
+                <Text style={[type.bodySm, { color: t.ink, flex: 1 }]}>{text}</Text>
+              </View>
+            ))}
+          </View>
         </View>
-        <HelperText type="info" style={styles.helper}>
-          {p.keyHelp}
-        </HelperText>
 
-        {settings.provider === 'custom' ? (
-          <TextInput
-            mode="outlined"
-            dense
-            label="API address"
-            placeholder="https://api.mistral.ai/v1"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            value={settings.baseUrl ?? ''}
-            onChangeText={(v) => update({ ...settings, baseUrl: v })}
-          />
-        ) : null}
+        <Section title="Provider" footnote={p.keyHelp}>
+          <View style={styles.chips}>
+            {PROVIDERS.map((x) => (
+              <Chip
+                key={x.id}
+                selected={x.id === settings.provider}
+                icon={x.free ? 'gift-outline' : undefined}
+                onPress={() => {
+                  setModels(null);
+                  update(withProvider(settings, x.id as ProviderId));
+                }}
+              >
+                {x.free ? `${x.label} · free` : x.label}
+              </Chip>
+            ))}
+          </View>
+        </Section>
 
-        <TextInput
-          mode="outlined"
-          dense
-          label={p.needsKey ? 'API key' : 'API key (if the service needs one)'}
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry={!showKey}
-          value={key}
-          onChangeText={setKey}
-          onBlur={storeKey}
-          right={<TextInput.Icon icon={showKey ? 'eye-off' : 'eye'} onPress={() => setShowKey(!showKey)} />}
-        />
-        <HelperText type="info" style={styles.helper}>
-          {savedKey ? 'Saved in this phone’s secure keystore. Not synced or backed up.' : 'Stored in this phone’s secure keystore only.'}
-        </HelperText>
+        <Section title="Key & model">
+          {settings.provider === 'custom' ? (
+            <Field
+              dense
+              label="API address"
+              placeholder="https://api.mistral.ai/v1"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              value={settings.baseUrl ?? ''}
+              onChangeText={(v) => update({ ...settings, baseUrl: v })}
+            />
+          ) : null}
+          <View style={{ gap: space.xs }}>
+            <Field
+              dense
+              label={p.needsKey ? 'API key' : 'API key (if the service needs one)'}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry={!showKey}
+              value={key}
+              onChangeText={setKey}
+              onBlur={storeKey}
+              right={<Field.Icon icon={showKey ? 'eye-off' : 'eye'} onPress={() => setShowKey(!showKey)} />}
+            />
+            <Hint>
+              {savedKey ? 'Saved in this phone’s secure keystore. Not synced or backed up.' : 'Stored in this phone’s secure keystore only.'}
+            </Hint>
+          </View>
+          <View style={{ gap: space.xs }}>
+            <View style={styles.modelRow}>
+              <Field
+                dense
+                label="Model"
+                placeholder={p.defaultModel || 'Tap Choose'}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={settings.model}
+                onChangeText={(v) => update({ ...settings, model: v })}
+                style={{ flex: 1 }}
+              />
+              <Button
+                mode="tonal"
+                icon="format-list-bulleted"
+                onPress={chooseModel}
+                loading={busy === 'models'}
+                disabled={!!busy}
+                style={{ marginTop: 6 }}
+              >
+                Choose
+              </Button>
+            </View>
+            <Hint>Any model name the provider accepts works. “Choose” lists the models your key can use, free ones first.</Hint>
+          </View>
+        </Section>
 
-        <View style={[styles.row, { alignItems: 'flex-start' }]}>
-          <TextInput
-            mode="outlined"
-            dense
-            label="Model"
-            placeholder={p.defaultModel || 'Tap Choose'}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={settings.model}
-            onChangeText={(v) => update({ ...settings, model: v })}
-            style={{ flex: 1 }}
-          />
-          <Button mode="outlined" onPress={chooseModel} loading={busy === 'models'} disabled={!!busy} style={{ marginTop: 6 }}>
-            Choose
+        <View style={styles.actions}>
+          <Button
+            mode="contained"
+            icon="check-network-outline"
+            onPress={test}
+            loading={busy === 'test'}
+            disabled={!!busy || !settings.model.trim()}
+            style={styles.grow}
+          >
+            Save & test
           </Button>
+          {savedKey ? (
+            <Button mode="text" icon="key-remove" danger onPress={removeKey}>
+              Remove {p.label} key
+            </Button>
+          ) : null}
         </View>
-        <HelperText type="info" style={styles.helper}>
-          Any model name the provider accepts works. “Choose” lists the models your key can use, free ones first.
-        </HelperText>
-
-        <Button mode="contained" icon="check-network-outline" onPress={test} loading={busy === 'test'} disabled={!!busy || !settings.model.trim()} contentStyle={styles.btn}>
-          Save & test
-        </Button>
-        {savedKey ? (
-          <Button icon="key-remove" onPress={removeKey} textColor={theme.colors.error}>
-            Remove {p.label} key
-          </Button>
-        ) : null}
       </ScrollView>
 
-      <ModelDialog
+      <ModelSheet
         models={models}
         onDismiss={() => setModels(null)}
         onPick={(m) => {
@@ -196,15 +219,13 @@ export default function AiSettingsScreen() {
           setModels(null);
         }}
       />
-      <Snackbar visible={!!message} onDismiss={() => setMessage(null)} duration={6000}>
-        {message}
-      </Snackbar>
+      {toast}
     </View>
   );
 }
 
-function ModelDialog({ models, onDismiss, onPick }: { models: ModelInfo[] | null; onDismiss: () => void; onPick: (id: string) => void }) {
-  const theme = useTheme();
+function ModelSheet({ models, onDismiss, onPick }: { models: ModelInfo[] | null; onDismiss: () => void; onPick: (id: string) => void }) {
+  const t = useTokens();
   const [query, setQuery] = useState('');
   const hasFree = !!models?.some((m) => m.free) && !!models?.some((m) => !m.free);
   const [freeOnly, setFreeOnly] = useState(true);
@@ -217,59 +238,60 @@ function ModelDialog({ models, onDismiss, onPick }: { models: ModelInfo[] | null
     [models, query, freeOnly, hasFree],
   );
   return (
-    <Portal>
-      <Dialog visible={!!models} onDismiss={onDismiss} style={styles.dialog}>
-        <Dialog.Title>Choose a model</Dialog.Title>
-        <View style={{ paddingHorizontal: 16, gap: 8 }}>
-          <Searchbar placeholder="Search" value={query} onChangeText={setQuery} style={{ height: 44 }} inputStyle={{ minHeight: 0 }} />
-          {hasFree ? (
-            <Chip selected={freeOnly} showSelectedCheck icon="gift-outline" onPress={() => setFreeOnly(!freeOnly)} style={{ alignSelf: 'flex-start' }}>
-              Free only
-            </Chip>
-          ) : null}
+    <Sheet visible={!!models} onDismiss={onDismiss} title="Choose a model" subtitle={models ? `${models.length} models your key can use` : undefined}>
+      <SearchField value={query} onChangeText={setQuery} placeholder="Search models" />
+      {hasFree ? (
+        <View style={{ flexDirection: 'row' }}>
+          <Chip selected={freeOnly} icon="gift-outline" onPress={() => setFreeOnly(!freeOnly)}>
+            Free only
+          </Chip>
         </View>
-        <Dialog.ScrollArea style={{ maxHeight: 400, paddingHorizontal: 0, marginTop: 8 }}>
-          <ScrollView>
-            {models === null ? <ActivityIndicator style={{ margin: 24 }} /> : null}
-            {shown.map((m) => (
-              <Pressable key={m.id} onPress={() => onPick(m.id)} style={styles.choice}>
-                <View style={{ flex: 1 }}>
-                  <Text variant="bodyMedium">{m.name && m.name !== m.id ? m.name : m.id}</Text>
-                  {m.name && m.name !== m.id ? (
-                    <Text variant="bodySmall" style={muted(theme)}>
-                      {m.id}
-                    </Text>
-                  ) : null}
-                </View>
-                {m.free ? (
-                  <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
-                    FREE
-                  </Text>
-                ) : null}
-              </Pressable>
-            ))}
-            {models && !shown.length ? (
-              <Text variant="bodySmall" style={[muted(theme), { padding: 24 }]}>
-                No models match.
+      ) : null}
+      <View>
+        {shown.map((m) => (
+          <Pressable
+            key={m.id}
+            onPress={() => onPick(m.id)}
+            feedback="select"
+            scaleTo={0.985}
+            accessibilityLabel={`${m.name ?? m.id}${m.free ? ', free' : ''}`}
+            style={[styles.choice, { borderBottomColor: t.hairline }]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[type.titleSm, { color: t.ink, fontSize: 15 }]} numberOfLines={1}>
+                {m.name && m.name !== m.id ? m.name : m.id}
               </Text>
+              {m.name && m.name !== m.id ? (
+                <Text style={[type.bodySm, { color: t.inkMuted }]} numberOfLines={1}>
+                  {m.id}
+                </Text>
+              ) : null}
+            </View>
+            {m.free ? (
+              <View style={[styles.free, { backgroundColor: t.lime }]}>
+                <Text style={[type.overline, { color: t.onLime, letterSpacing: 0.4 }]}>FREE</Text>
+              </View>
             ) : null}
-          </ScrollView>
-        </Dialog.ScrollArea>
-        <Dialog.Actions>
-          <Button onPress={onDismiss}>Cancel</Button>
-        </Dialog.Actions>
-      </Dialog>
-    </Portal>
+          </Pressable>
+        ))}
+        {models && !shown.length ? (
+          <Text style={[type.body, { color: t.inkMuted, padding: space.lg, textAlign: 'center' }]}>No models match.</Text>
+        ) : null}
+      </View>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 10, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  label: { marginTop: 6 },
-  helper: { paddingHorizontal: 0, marginTop: -6 },
-  btn: { paddingVertical: 6 },
-  dialog: { maxWidth: 560, alignSelf: 'center', width: '92%' },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 24, paddingVertical: 10 },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 96, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  card: { borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, padding: layout.cardPadding, gap: space.lg },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  promises: { gap: space.sm },
+  promise: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  modelRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  grow: { flexGrow: 1, alignSelf: 'auto' },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth },
+  free: { paddingHorizontal: 8, height: 22, borderRadius: radius.pill, justifyContent: 'center' },
 });

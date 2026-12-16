@@ -1,7 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Button, HelperText, IconButton, Text, TextInput, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { defaultAssetClass } from '@/domain/allocation';
 import { formatDate, parseDateInput, today } from '@/domain/dates';
@@ -10,14 +9,16 @@ import { getGoal } from '@/repos/goals';
 import { deleteValuation, investmentReturn, listValuations, recordValuation } from '@/repos/networth';
 import { accountBalances } from '@/repos/reports';
 import { ASSET_CLASSES, investKindInfo } from '@/seed/defaults';
-import { Card, EmptyState, Money, muted, SectionTitle, useTone } from '@/ui/components';
+import { EmptyState, Money } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
 import { bpToInput, formatReturn } from '@/ui/format';
+import { Button, Field, HeroCard, Hint, IconButton, ListGroup, ListRow, Overline, Section, StatGroup, StatTile } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { dark, layout, space, type } from '@/ui/tokens';
 
 export default function Investment() {
   const store = useStore();
-  const theme = useTheme();
-  const t = useTone();
+  const p = useTokens();
   const { id } = useLocalSearchParams<{ id: string }>();
   const todayISO = today();
   const b = useQuery((s) => accountBalances(s).find((x) => x.account.id === id), [id]);
@@ -50,134 +51,114 @@ export default function Investment() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: theme.colors.background }} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: a.name }} />
-      <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent' }}>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
-          {info.label}
-          {cls ? ` · ${cls}` : ''}
-          {a.isPrivate ? ' · private 🔒' : ''}
-        </Text>
-        <Money value={b.value} variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer }} />
-        <Text variant="bodySmall" style={{ color: theme.colors.onPrimaryContainer }}>
+    <ScrollView contentContainerStyle={styles.screen} style={{ backgroundColor: p.bg }} keyboardShouldPersistTaps="handled">
+      <Stack.Screen
+        options={{
+          title: a.name,
+          headerRight: () => (
+            <IconButton
+              icon="pencil-outline"
+              accessibilityLabel="Edit investment"
+              onPress={() => router.push({ pathname: '/accounts/edit', params: { id: a.id } })}
+            />
+          ),
+        }}
+      />
+      <HeroCard>
+        <Overline color={dark.inkMuted}>{`${info.label}${cls ? ` · ${cls}` : ''}${a.isPrivate ? ' · private' : ''}`}</Overline>
+        <Money value={b.value} hero style={{ color: dark.ink, fontSize: 40 }} />
+        <Text style={[type.bodySm, { color: dark.inkMuted }]}>
           {b.valuedOn
             ? `Valued on ${formatDate(b.valuedOn)}${b.value !== history[0]?.value ? ', plus money added since' : ''}`
             : 'Not valued yet: showing the amount invested'}
         </Text>
-        <View style={[styles.row, { marginTop: 12, gap: 8 }]}>
-          <Stat label="Invested" value={<Money value={ret.invested} compact variant="titleMedium" style={{ color: theme.colors.onPrimaryContainer }} />} />
-          <Stat
-            label="Gain"
-            value={<Money value={ret.gain} compact showPlus variant="titleMedium" style={{ color: theme.colors.onPrimaryContainer }} />}
-          />
-          <Stat
-            label="Return"
-            value={
-              <Text variant="titleMedium" style={{ color: theme.colors.onPrimaryContainer }}>
-                {ret.xirr !== null ? formatReturn(ret.xirr) : ret.gainPct !== null ? `${ret.gainPct}%` : '—'}
-              </Text>
-            }
-          />
-        </View>
-      </Card>
+        <StatGroup style={{ marginTop: space.lg }}>
+          <StatTile label="Invested" amount={ret.invested} compact />
+          <StatTile label="Gain" amount={ret.gain} kind="auto" compact />
+          <StatTile label="Return" value={ret.xirr !== null ? formatReturn(ret.xirr) : ret.gainPct !== null ? `${ret.gainPct}%` : '—'} compact />
+        </StatGroup>
+      </HeroCard>
 
-      <SectionTitle title="Update value" />
-      <Card>
-        <View style={{ gap: 8 }}>
-          <View style={[styles.row, { gap: 8 }]}>
-            <TextInput mode="outlined" label="Current value (₹)" keyboardType="decimal-pad" value={value} onChangeText={setValue} style={{ flex: 3 }} />
-            <TextInput mode="outlined" label="As of" value={date} onChangeText={setDate} style={{ flex: 2 }} placeholder="YYYY-MM-DD" />
-          </View>
-          {error ? <HelperText type="error">{error}</HelperText> : null}
-          <Text variant="bodySmall" style={muted(theme)}>
-            Take it from your fund app, CAS statement, passbook or a jeweller’s rate. Money you add later (SIPs as transfers) is counted
-            on top until the next update.
-          </Text>
-          <Button mode="contained" onPress={save} disabled={!value.trim()}>
-            Save value
-          </Button>
-        </View>
-      </Card>
-
-      <Card padded={false}>
-        {a.rateBp !== null ? <InfoRow label="Interest rate" value={`${bpToInput(a.rateBp)}% a year`} /> : null}
-        {a.startDate ? <InfoRow label="Invested since" value={formatDate(a.startDate)} /> : null}
-        {a.maturityDate ? (
-          <InfoRow label="Matures" value={formatDate(a.maturityDate)} color={a.maturityDate <= todayISO ? t.warning : undefined} />
-        ) : null}
-        <InfoRow
-          label="Goal"
-          value={goal ? goal.name : 'None'}
-          onPress={goal ? () => router.push({ pathname: '/goals/detail', params: { id: goal.id } }) : undefined}
-        />
-      </Card>
-
-      <View style={[styles.row, { gap: 8, flexWrap: 'wrap' }]}>
-        <Button mode="contained-tonal" icon="plus" onPress={() => router.push({ pathname: '/add', params: { kind: 'transfer', toAccountId: a.id } })}>
+      <View style={[styles.row, { gap: space.sm }]}>
+        <Button
+          mode="contained"
+          icon="plus"
+          style={styles.grow}
+          onPress={() => router.push({ pathname: '/add', params: { kind: 'transfer', toAccountId: a.id } })}
+        >
           Add money
         </Button>
-        <Button mode="outlined" icon="format-list-bulleted" onPress={() => router.push({ pathname: '/transactions', params: { accountId: a.id } })}>
+        <Button
+          mode="tonal"
+          icon="format-list-bulleted"
+          style={styles.grow}
+          onPress={() => router.push({ pathname: '/transactions', params: { accountId: a.id } })}
+        >
           Activity
-        </Button>
-        <Button mode="outlined" icon="pencil-outline" onPress={() => router.push({ pathname: '/accounts/edit', params: { id: a.id } })}>
-          Edit
         </Button>
       </View>
 
+      <Section
+        title="Update value"
+        footnote={
+          a.investKind === 'mutual_fund'
+            ? 'Take it from your fund app, or import a CAS from CAMS / KFintech (More → Import mutual funds) to update every fund at once. Money you add later (SIPs as transfers) is counted on top until the next update.'
+            : 'Take it from your fund app, passbook or a jeweller’s rate. Money you add later (SIPs as transfers) is counted on top until the next update.'
+        }
+      >
+        <View style={[styles.row, { gap: space.sm }]}>
+          <Field label="Current value (₹)" keyboardType="decimal-pad" value={value} onChangeText={setValue} style={{ flex: 3 }} />
+          <Field label="As of" value={date} onChangeText={setDate} style={{ flex: 2 }} placeholder="YYYY-MM-DD" />
+        </View>
+        <Hint error>{error}</Hint>
+        <Button mode="contained" icon="check" onPress={save} disabled={!value.trim()} style={styles.stretch}>
+          Save value
+        </Button>
+      </Section>
+
+      <ListGroup title="Details" inset={space.lg}>
+        {a.rateBp !== null ? <ListRow title="Interest rate" value={`${bpToInput(a.rateBp)}% a year`} /> : null}
+        {a.startDate ? <ListRow title="Invested since" value={formatDate(a.startDate)} /> : null}
+        {a.maturityDate ? (
+          <ListRow
+            title="Matures"
+            right={<Text style={[type.body, { color: a.maturityDate <= todayISO ? p.warning : p.inkMuted }]}>{formatDate(a.maturityDate)}</Text>}
+          />
+        ) : null}
+        <ListRow
+          title="Goal"
+          value={goal ? goal.name : 'None'}
+          chevron={!!goal}
+          onPress={goal ? () => router.push({ pathname: '/goals/detail', params: { id: goal.id } }) : undefined}
+        />
+      </ListGroup>
+
       {history.length ? (
-        <>
-          <SectionTitle title="Value history" />
-          <Card padded={false}>
-            {history.map((v, i) => (
-              <View
-                key={v.id}
-                style={[styles.listRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-              >
-                <Text variant="bodyMedium" style={{ flex: 1 }}>
-                  {formatDate(v.date)}
-                </Text>
-                <Money value={v.value} variant="bodyMedium" />
-                <IconButton icon="delete-outline" size={18} accessibilityLabel="Delete value" onPress={() => deleteValuation(store, v.id)} />
-              </View>
-            ))}
-          </Card>
-        </>
+        <ListGroup title="Value history" inset={space.lg}>
+          {history.map((v) => (
+            <ListRow
+              key={v.id}
+              title={formatDate(v.date)}
+              right={
+                <View style={[styles.row, { gap: space.xs }]}>
+                  <Money value={v.value} style={[type.amount, { color: p.ink }]} />
+                  <IconButton icon="delete-outline" size={18} accessibilityLabel="Delete value" onPress={() => deleteValuation(store, v.id)} />
+                </View>
+              }
+            />
+          ))}
+        </ListGroup>
       ) : null}
-      <Text variant="bodySmall" style={[muted(theme), { textAlign: 'center' }]}>
+      <Text style={[type.bodySm, { color: p.inkMuted, textAlign: 'center' }]}>
         Return is XIRR: the yearly rate that matches every amount you put in and took out. It needs a month of history.
       </Text>
     </ScrollView>
   );
 }
 
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flex: 1 }}>
-      <Text variant="labelMedium" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
-        {label}
-      </Text>
-      {value}
-    </View>
-  );
-}
-
-function InfoRow({ label, value, color, onPress }: { label: string; value: string; color?: string; onPress?: () => void }) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.listRow, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}>
-      <Text variant="bodyMedium" style={[muted(theme), { flex: 1 }]}>
-        {label}
-      </Text>
-      <Text variant="bodyMedium" style={[{ fontWeight: '600' }, color ? { color } : null, onPress ? { color: theme.colors.primary } : null]} onPress={onPress}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 8, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  grow: { flexGrow: 1, flexBasis: 0, alignSelf: 'auto' },
+  stretch: { alignSelf: 'stretch' },
 });

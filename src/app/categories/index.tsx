@@ -1,13 +1,15 @@
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Chip, Dialog, HelperText, Portal, SegmentedButtons, Text, TextInput, useTheme } from 'react-native-paper';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Category, CategoryGroup, CategoryKind } from '@/db/schema';
 import { archiveCategory, saveCategory } from '@/repos/manage';
 import { listCategories } from '@/repos/setup';
-import { Card, CategoryAvatar } from '@/ui/components';
+import { CategoryAvatar } from '@/ui/components';
 import { useQuery, useStore } from '@/ui/data';
+import { Button, Choices, Field, Hint, ListGroup, ListRow, Pressable, SegmentedControl, Sheet } from '@/ui/kit';
+import { useTokens } from '@/ui/theme';
+import { layout, radius, space } from '@/ui/tokens';
 
 const COLORS = ['#16A34A', '#0EA5E9', '#6366F1', '#DC2626', '#CA8A04', '#7C3AED', '#E11D48', '#0F766E', '#F97316', '#C026D3', '#64748B', '#059669'];
 const ICONS = [
@@ -44,7 +46,7 @@ interface Draft {
 
 export default function Categories() {
   const store = useStore();
-  const theme = useTheme();
+  const p = useTokens();
   const [kind, setKind] = useState<CategoryKind>('expense');
   const cats = useQuery((s) => listCategories(s, kind), [kind]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -57,119 +59,152 @@ export default function Categories() {
         : { name: '', kind, icon: ICONS[0], color: COLORS[0], group: kind === 'expense' ? 'wants' : null },
     );
 
+  const save = () => {
+    try {
+      if (draft) saveCategory(store, { name: draft.name, kind: draft.kind, icon: draft.icon, color: draft.color, group: draft.group }, draft.id);
+      setDraft(null);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
       <Stack.Screen options={{ title: 'Categories' }} />
       <ScrollView contentContainerStyle={styles.screen}>
-        <SegmentedButtons
+        <SegmentedControl
           value={kind}
-          onValueChange={(v) => setKind(v as CategoryKind)}
+          onValueChange={setKind}
           buttons={[
-            { value: 'expense', label: 'Spending' },
-            { value: 'income', label: 'Income' },
+            { value: 'expense', label: 'Spending', icon: 'arrow-up' },
+            { value: 'income', label: 'Income', icon: 'arrow-down' },
           ]}
         />
-        <Card padded={false}>
-          {cats.map((c, i) => (
-            <Pressable
+        <ListGroup title={`${cats.length} ${kind === 'expense' ? 'spending' : 'income'} categories`}>
+          {cats.map((c) => (
+            <ListRow
               key={c.id}
+              icon={c.icon}
+              iconColor={c.color}
+              title={c.name}
+              value={c.group ? GROUP_LABEL[c.group] : undefined}
+              chevron
               onPress={() => open(c)}
-              style={[styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.outlineVariant }]}
-            >
-              <CategoryAvatar icon={c.icon} color={c.color} size={36} />
-              <Text variant="bodyLarge" style={{ flex: 1 }}>
-                {c.name}
-              </Text>
-              {c.group ? (
-                <Chip compact textStyle={{ fontSize: 11 }}>
-                  {c.group}
-                </Chip>
-              ) : null}
-            </Pressable>
+            />
           ))}
-        </Card>
-        <Button mode="contained" icon="plus" onPress={() => open()}>
-          New category
-        </Button>
-        <Button icon="auto-fix" onPress={() => router.push('/categories/rules')}>
-          Category rules & missing categories
-        </Button>
+        </ListGroup>
+        <View style={{ gap: space.sm }}>
+          <Button mode="contained" icon="plus" onPress={() => open()} style={styles.stretch}>
+            New category
+          </Button>
+          <Button mode="text" icon="auto-fix" onPress={() => router.push('/categories/rules')} style={styles.center}>
+            Category rules & missing categories
+          </Button>
+        </View>
       </ScrollView>
-      <Portal>
-        <Dialog visible={!!draft} onDismiss={() => setDraft(null)} style={{ maxWidth: 520, alignSelf: 'center', width: '92%' }}>
-          <Dialog.Title>{draft?.id ? 'Edit category' : 'New category'}</Dialog.Title>
-          <Dialog.ScrollArea style={{ maxHeight: 460, paddingHorizontal: 16 }}>
-            <ScrollView contentContainerStyle={{ gap: 12, paddingVertical: 8 }} keyboardShouldPersistTaps="handled">
-              <TextInput mode="outlined" label="Name" value={draft?.name ?? ''} onChangeText={(name) => setDraft((d) => d && { ...d, name })} />
-              {draft?.kind === 'expense' ? (
-                <SegmentedButtons
-                  value={draft.group ?? 'wants'}
-                  onValueChange={(g) => setDraft((d) => d && { ...d, group: g as CategoryGroup })}
-                  density="small"
-                  buttons={[
-                    { value: 'needs', label: 'Need' },
-                    { value: 'wants', label: 'Want' },
-                    { value: 'savings', label: 'Saving' },
-                  ]}
-                />
-              ) : null}
-              <View style={styles.wrap}>
-                {COLORS.map((c) => (
-                  <Pressable
-                    key={c}
-                    onPress={() => setDraft((d) => d && { ...d, color: c })}
-                    style={[styles.swatch, { backgroundColor: c, borderColor: draft?.color === c ? theme.colors.onSurface : 'transparent' }]}
-                    accessibilityLabel={`Color ${c}`}
-                  />
-                ))}
-              </View>
-              <View style={styles.wrap}>
-                {[...new Set([...(draft?.icon ? [draft.icon] : []), ...ICONS])].map((ic) => (
-                  <Pressable key={ic} onPress={() => setDraft((d) => d && { ...d, icon: ic })} style={{ opacity: draft?.icon === ic ? 1 : 0.45 }}>
-                    <CategoryAvatar icon={ic} color={draft?.color ?? COLORS[0]} size={40} />
-                  </Pressable>
-                ))}
-              </View>
-              {error ? <HelperText type="error">{error}</HelperText> : null}
-            </ScrollView>
-          </Dialog.ScrollArea>
-          <Dialog.Actions>
+
+      <Sheet
+        visible={!!draft}
+        onDismiss={() => setDraft(null)}
+        title={draft?.id ? 'Edit category' : 'New category'}
+        footer={
+          <>
             {draft?.id ? (
               <Button
-                textColor={theme.colors.error}
+                danger
+                icon="eye-off-outline"
                 onPress={() => {
                   archiveCategory(store, draft.id!);
                   setDraft(null);
                 }}
+                style={{ marginRight: 'auto' }}
               >
                 Hide
               </Button>
             ) : null}
             <Button onPress={() => setDraft(null)}>Cancel</Button>
-            <Button
-              mode="contained"
-              onPress={() => {
-                try {
-                  if (draft) saveCategory(store, { name: draft.name, kind: draft.kind, icon: draft.icon, color: draft.color, group: draft.group }, draft.id);
-                  setDraft(null);
-                  setError(null);
-                } catch (e) {
-                  setError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-            >
+            <Button mode="contained" icon="check" onPress={save}>
               Save
             </Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+          </>
+        }
+      >
+        <View style={styles.preview}>
+          <CategoryAvatar icon={draft?.icon ?? ICONS[0]} color={draft?.color ?? COLORS[0]} size={52} />
+          <Field
+            label="Name"
+            value={draft?.name ?? ''}
+            onChangeText={(name) => setDraft((d) => d && { ...d, name })}
+            style={{ flex: 1, backgroundColor: p.raised }}
+          />
+        </View>
+        {draft?.kind === 'expense' ? (
+          <Choices label="In the 50·30·20 plan it is a">
+            <SegmentedControl
+              value={draft.group ?? 'wants'}
+              onValueChange={(g) => setDraft((d) => d && { ...d, group: g })}
+              buttons={[
+                { value: 'needs', label: 'Need' },
+                { value: 'wants', label: 'Want' },
+                { value: 'savings', label: 'Saving' },
+              ]}
+              style={{ flex: 1 }}
+            />
+          </Choices>
+        ) : null}
+        <Choices label="Color">
+          {COLORS.map((c) => {
+            const on = draft?.color === c;
+            return (
+              <Pressable
+                key={c}
+                feedback="select"
+                scaleTo={0.88}
+                onPress={() => setDraft((d) => d && { ...d, color: c })}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={`Color ${c}`}
+                style={[styles.swatchRing, { borderColor: on ? p.ink : 'transparent' }]}
+              >
+                <View style={[styles.swatch, { backgroundColor: c }]} />
+              </Pressable>
+            );
+          })}
+        </Choices>
+        <Choices label="Icon">
+          {[...new Set([...(draft?.icon ? [draft.icon] : []), ...ICONS])].map((ic) => {
+            const on = draft?.icon === ic;
+            return (
+              <Pressable
+                key={ic}
+                feedback="select"
+                scaleTo={0.9}
+                onPress={() => setDraft((d) => d && { ...d, icon: ic })}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={ic.replace(/-outline$/, '').replace(/-/g, ' ')}
+                style={[styles.iconRing, { borderColor: on ? p.ink : 'transparent', opacity: on ? 1 : 0.55 }]}
+              >
+                <CategoryAvatar icon={ic} color={draft?.color ?? COLORS[0]} size={40} />
+              </Pressable>
+            );
+          })}
+        </Choices>
+        <Hint error>{error}</Hint>
+      </Sheet>
     </View>
   );
 }
 
+const GROUP_LABEL: Record<CategoryGroup, string> = { needs: 'Need', wants: 'Want', savings: 'Saving' };
+
 const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 3 },
+  screen: { padding: layout.screenMargin, gap: layout.sectionGap, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  stretch: { alignSelf: 'stretch' },
+  center: { alignSelf: 'center' },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  swatchRing: { width: 42, height: 42, borderRadius: 21, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  swatch: { width: 30, height: 30, borderRadius: 15 },
+  iconRing: { padding: 2, borderRadius: radius.sm + 4, borderWidth: 2 },
 });

@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { BarChart } from 'react-native-gifted-charts';
-import { Chip, HelperText, Text, TextInput, TouchableRipple, useTheme } from 'react-native-paper';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type { GrowthYear } from '@/domain/calculators';
 import { formatINR, parseRupeesToPaise } from '@/domain/money';
 
-import { Card, Icon, muted, useTone } from './components';
+import { Card, Icon } from './components';
+import { Chip, Choices, Hint, HeroCard, IconTile, Field as KitField, Overline, Pressable, StatGroup, StatTile } from './kit';
+import { useTokens } from './theme';
+import { dark, layout, space, type } from './tokens';
+import { ColumnChart } from './viz';
 
 /** Building blocks for calculator screens: inputs that keep their text, a result card, a growth chart and a year table. */
 
@@ -52,15 +54,14 @@ export function Field({
   integer?: boolean;
 }) {
   return (
-    <View style={{ gap: 6 }}>
-      <TextInput
-        mode="outlined"
+    <View style={{ gap: space.sm }}>
+      <KitField
         label={label}
         value={value}
         onChangeText={onChange}
         keyboardType={integer ? 'number-pad' : 'decimal-pad'}
-        left={prefix ? <TextInput.Affix text={prefix} /> : undefined}
-        right={suffix ? <TextInput.Affix text={suffix} /> : undefined}
+        left={prefix ? <KitField.Affix text={prefix} /> : undefined}
+        right={suffix ? <KitField.Affix text={suffix} /> : undefined}
         error={!!error}
       />
       {chips ? (
@@ -72,15 +73,7 @@ export function Field({
           ))}
         </View>
       ) : null}
-      {error ? (
-        <HelperText type="error" style={styles.helper}>
-          {error}
-        </HelperText>
-      ) : hint ? (
-        <HelperText type="info" style={styles.helper}>
-          {hint}
-        </HelperText>
-      ) : null}
+      {error ? <Hint error>{error}</Hint> : hint ? <Hint>{hint}</Hint> : null}
     </View>
   );
 }
@@ -97,163 +90,140 @@ export function Choice<T extends string | number>({
   onChange: (v: T) => void;
 }) {
   return (
-    <View style={{ gap: 6 }}>
-      <Text variant="labelLarge">{label}</Text>
-      <View style={styles.chips}>
-        {options.map((o) => (
-          <Chip key={String(o.value)} selected={value === o.value} onPress={() => onChange(o.value)}>
-            {o.label}
-          </Chip>
-        ))}
-      </View>
-    </View>
+    <Choices label={label}>
+      {options.map((o) => (
+        <Chip key={String(o.value)} selected={value === o.value} onPress={() => onChange(o.value)}>
+          {o.label}
+        </Chip>
+      ))}
+    </Choices>
   );
 }
 
-/** The headline result with supporting rows. */
-export function ResultCard({ label, value, sub, rows, children }: { label: string; value: string; sub?: string; rows?: [string, string][]; children?: ReactNode }) {
-  const theme = useTheme();
+/** The headline result with supporting figures, on the ink hero. */
+export function ResultCard({
+  label,
+  value,
+  sub,
+  rows,
+  children,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  rows?: [string, string][];
+  children?: ReactNode;
+}) {
   return (
-    <Card style={{ backgroundColor: theme.colors.primaryContainer, borderColor: 'transparent', gap: 10 }}>
-      <View>
-        <Text variant="labelLarge" style={{ color: theme.colors.onPrimaryContainer }}>
-          {label}
-        </Text>
-        <Text variant="displaySmall" style={{ fontWeight: '800', color: theme.colors.onPrimaryContainer, fontVariant: ['tabular-nums'] }} adjustsFontSizeToFit numberOfLines={1}>
+    <HeroCard>
+      <View style={{ gap: space.xs }}>
+        <Overline color={dark.inkMuted}>{label}</Overline>
+        <Text style={[type.display, { color: dark.ink, fontVariant: ['tabular-nums'] }]} adjustsFontSizeToFit numberOfLines={1}>
           {value}
         </Text>
-        {sub ? (
-          <Text variant="bodyMedium" style={{ color: theme.colors.onPrimaryContainer }}>
-            {sub}
-          </Text>
-        ) : null}
+        {sub ? <Text style={[type.bodySm, { color: dark.inkMuted }]}>{sub}</Text> : null}
       </View>
-      {rows?.length ? (
-        <View style={styles.rows}>
+      {rows?.length && rows.length <= 2 ? (
+        <StatGroup>
           {rows.map(([k, v]) => (
-            <View key={k} style={{ minWidth: '30%', flexGrow: 1 }}>
-              <Text variant="labelSmall" style={{ color: theme.colors.onPrimaryContainer, opacity: 0.8 }}>
-                {k}
-              </Text>
-              <Text variant="titleMedium" style={{ fontWeight: '700', color: theme.colors.onPrimaryContainer, fontVariant: ['tabular-nums'] }}>
-                {v}
-              </Text>
+            <StatTile key={k} label={k} value={v} compact />
+          ))}
+        </StatGroup>
+      ) : rows?.length ? (
+        <View style={styles.grid}>
+          {rows.map(([k, v]) => (
+            <View key={k} style={styles.cell}>
+              <StatTile label={k} value={v} compact />
             </View>
           ))}
         </View>
       ) : null}
       {children}
-    </Card>
+    </HeroCard>
   );
 }
 
 export function Note({ children, icon = 'information-outline' }: { children: ReactNode; icon?: string }) {
-  const theme = useTheme();
+  const p = useTokens();
   return (
     <View style={[styles.row, { gap: 10, alignItems: 'flex-start' }]}>
-      <Icon name={icon} size={18} color={theme.colors.onSurfaceVariant} />
-      <Text variant="bodySmall" style={[muted(theme), { flex: 1 }]}>
-        {children}
-      </Text>
+      <Icon name={icon} size={18} color={p.inkMuted} />
+      <Text style={[type.bodySm, { color: p.inkMuted, flex: 1 }]}>{children}</Text>
     </View>
   );
 }
 
 /** Stacked yearly bars: what was put in and what it grew by. */
-export function GrowthBars({ years, width, investedLabel = 'Invested', gainLabel = 'Returns' }: { years: GrowthYear[]; width: number; investedLabel?: string; gainLabel?: string }) {
-  const theme = useTheme();
-  const t = useTone();
-  const [selected, setSelected] = useState<number | null>(null);
+export function GrowthBars({
+  years,
+  investedLabel = 'Invested',
+  gainLabel = 'Returns',
+}: {
+  years: GrowthYear[];
+  width?: number;
+  investedLabel?: string;
+  gainLabel?: string;
+}) {
+  const p = useTokens();
   if (!years.length) return null;
   // At most ~12 bars: every k-th year, always the last.
   const step = Math.ceil(years.length / 12);
   const shown = years.filter((y, i) => (years.length - 1 - i) % step === 0);
-  const investedColor = theme.colors.primary;
-  const gainColor = t.income;
-  const barWidth = Math.max(10, Math.min(28, (width - 80) / shown.length - 8));
-  const data = shown.map((y, i) => ({
-    stacks: [
-      { value: Math.max(0, y.invested) / 100, color: selected === null || selected === i ? investedColor : `${investedColor}66` },
-      { value: Math.max(0, y.value - y.invested) / 100, color: selected === null || selected === i ? gainColor : `${gainColor}66` },
-    ],
-    label: String(y.year),
-    onPress: () => setSelected(selected === i ? null : i),
-  }));
-  const max = Math.max(...shown.map((y) => Math.max(y.value, y.invested))) / 100;
-  const sel = selected !== null ? shown[selected] : null;
   return (
-    <View style={{ gap: 6 }}>
-      <BarChart
-        stackData={data}
-        barWidth={barWidth}
-        spacing={8}
-        initialSpacing={8}
-        hideRules
-        noOfSections={3}
-        maxValue={max * 1.08}
-        yAxisThickness={0}
-        xAxisThickness={0}
-        yAxisLabelWidth={48}
-        yAxisTextStyle={{ color: theme.colors.onSurfaceVariant, fontSize: 10 }}
-        xAxisLabelTextStyle={{ color: theme.colors.onSurfaceVariant, fontSize: 10 }}
-        formatYLabel={(v) => formatINR(Number(v) * 100, { compact: true })}
-        height={150}
-        width={width - 64}
-        disableScroll
-        isAnimated
-      />
-      <View style={[styles.row, { gap: 16 }]}>
-        <Legend color={investedColor} label={investedLabel} />
-        <Legend color={gainColor} label={gainLabel} />
-      </View>
-      <Text variant="bodySmall" style={muted(theme)}>
-        {sel
-          ? `Year ${sel.year}: ${investedLabel.toLowerCase()} ${formatINR(sel.invested, { compact: true })}, worth ${formatINR(sel.value, { compact: true })}`
-          : 'Tap a bar for that year. Years along the bottom.'}
-      </Text>
-    </View>
+    <ColumnChart
+      stacked
+      data={shown.map((y) => ({ label: String(y.year), values: [Math.max(0, y.invested), Math.max(0, y.value - y.invested)] }))}
+      series={[
+        { name: investedLabel, color: p.chartTransfer },
+        { name: gainLabel, color: p.chartIncome },
+      ]}
+      hint="Tap or drag across the bars to see a year."
+    />
   );
 }
 
+/** A color key next to a chart. */
 export function Legend({ color, label }: { color: string; label: string }) {
-  const theme = useTheme();
+  const p = useTokens();
   return (
     <View style={[styles.row, { gap: 6 }]}>
-      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} />
-      <Text variant="labelSmall" style={muted(theme)}>
-        {label}
-      </Text>
+      <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: color }} />
+      <Text style={[type.label, { color: p.inkMuted, fontSize: 12 }]}>{label}</Text>
     </View>
   );
 }
 
 /** A collapsible year-by-year table. */
 export function YearTable({ title = 'Year by year', columns, rows }: { title?: string; columns: string[]; rows: (string | number)[][] }) {
-  const theme = useTheme();
+  const p = useTokens();
   const [open, setOpen] = useState(false);
   return (
     <Card padded={false}>
-      <TouchableRipple onPress={() => setOpen(!open)}>
-        <View style={[styles.row, { padding: 16, justifyContent: 'space-between' }]}>
-          <Text variant="titleSmall" style={{ fontWeight: '700' }}>
-            {title}
-          </Text>
-          <Icon name={open ? 'chevron-up' : 'chevron-down'} />
-        </View>
-      </TouchableRipple>
+      <Pressable
+        onPress={() => setOpen(!open)}
+        feedback="select"
+        scaleTo={0.99}
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${title}, ${open ? 'hide' : 'show'}`}
+        style={[styles.row, styles.tableHead]}
+      >
+        <IconTile icon="table" size={36} />
+        <Text style={[type.titleSm, { color: p.ink, flex: 1 }]}>{title}</Text>
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} color={p.inkMuted} />
+      </Pressable>
       {open ? (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-          <View style={[styles.tr, { borderColor: theme.colors.outlineVariant }]}>
+        <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
+          <View style={[styles.tr, { borderColor: p.hairline }]}>
             {columns.map((c, i) => (
-              <Text key={c} variant="labelSmall" style={[muted(theme), styles.td, i === 0 && styles.first]}>
-                {c}
+              <Text key={c} style={[type.overline, { color: p.inkMuted }, styles.td, i === 0 && styles.first]}>
+                {c.toUpperCase()}
               </Text>
             ))}
           </View>
           {rows.map((r, ri) => (
-            <View key={ri} style={[styles.tr, { borderColor: theme.colors.outlineVariant }]}>
+            <View key={ri} style={[styles.tr, { borderColor: p.hairline }]}>
               {r.map((cell, i) => (
-                <Text key={i} variant="bodySmall" style={[styles.td, i === 0 && styles.first, { fontVariant: ['tabular-nums'] }]}>
+                <Text key={i} style={[type.bodySm, { color: p.ink }, styles.td, i === 0 && styles.first, { fontVariant: ['tabular-nums'] }]}>
                   {cell}
                 </Text>
               ))}
@@ -266,15 +236,16 @@ export function YearTable({ title = 'Year by year', columns, rows }: { title?: s
 }
 
 export const calcStyles = StyleSheet.create({
-  screen: { padding: 16, gap: 12, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  pair: { flexDirection: 'row', gap: 8 },
+  screen: { padding: layout.screenMargin, gap: space.lg, paddingBottom: 48, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  pair: { flexDirection: 'row', gap: space.sm },
 });
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  helper: { paddingHorizontal: 0 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center' },
-  rows: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  tableHead: { gap: space.md, padding: space.lg },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: space.lg, columnGap: space.lg },
+  cell: { flexBasis: '40%', flexGrow: 1, flexDirection: 'row' },
   tr: { flexDirection: 'row', paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth },
   td: { flex: 1, textAlign: 'right' },
   first: { flex: 0.6, textAlign: 'left' },

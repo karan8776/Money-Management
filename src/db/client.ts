@@ -15,11 +15,24 @@ import { Store, type Db } from './store';
 
 export const DB_NAME = 'family-money.db';
 
+let opening: Promise<Store> | null = null;
+
 /**
- * Opens the on-device database. On phones it is encrypted with SQLCipher using a
- * random 256-bit key kept in the Android Keystore / iOS Keychain.
+ * Opens the on-device database, once per JavaScript runtime: the app's screens and the
+ * background task that saves bank SMS (src/platform/sms-task.ts) share it. On phones it
+ * is encrypted with SQLCipher using a random 256-bit key kept in the Android Keystore /
+ * iOS Keychain.
  */
-export async function openStore(): Promise<Store> {
+export function openStore(): Promise<Store> {
+  opening ??= open().catch((e: unknown) => {
+    // Let the next caller try again.
+    opening = null;
+    throw e;
+  });
+  return opening;
+}
+
+async function open(): Promise<Store> {
   // Async open first: on web it waits for the SQLite worker to load.
   const sqlite = await openDatabaseAsync(DB_NAME);
   if (Platform.OS !== 'web') {
