@@ -7,6 +7,7 @@ import { amortize, simulatePrepayment, type PrepayMode } from '@/domain/loans';
 import { formatINR, paiseToInput, parseRupeesToPaise } from '@/domain/money';
 import {
   debtViews,
+  findDuplicateLoanPayment,
   lastLoanPayment,
   loanPayments,
   paidThisFinancialYear,
@@ -16,10 +17,11 @@ import {
   splitsPayments,
 } from '@/repos/debts';
 import { DEVICE, listAccounts } from '@/repos/setup';
-import { addTransaction } from '@/repos/transactions';
+import { addTransaction, deleteTransaction } from '@/repos/transactions';
 import { loanKindInfo } from '@/seed/defaults';
 import { Field, Legend, Note, parseAmount } from '@/ui/calc-kit';
 import { NetWorthLine, StackedBar, thin } from '@/ui/charts';
+import { haptic } from '@/ui/haptics';
 import { CategoryAvatar, EmptyState, Money, ProgressBar } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
 import { formatMonths, monthYear } from '@/ui/format';
@@ -62,6 +64,10 @@ export default function LoanDetail() {
   const [amount, setAmount] = useState(() => (d?.account.emi ? paiseToInput(d.account.emi) : ''));
   const [date, setDate] = useState(todayISO);
   const [payMsg, setPayMsg] = useState<{ error: boolean; text: string } | null>(null);
+  /** The payment (`from|date|amount`) the person chose to record although it looks like a duplicate. */
+  const [dupOk, setDupOk] = useState<string | null>(null);
+  /** The payment row armed for deletion: a second tap deletes it. */
+  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [lump, setLump] = useState('1,00,000');
   const [extra, setExtra] = useState('0');
   const [mode, setMode] = useState<PrepayMode>('tenure');
@@ -98,12 +104,22 @@ export default function LoanDetail() {
   const payPaise = parseRupeesToPaise(amount);
   const payDate = parseDateInput(date);
   const preview = split && payPaise && payDate ? splitLoanPayment(store, a, payPaise, payDate) : null;
+  const payKey = payPaise && payDate && fromId ? `${fromId}|${payDate}|${payPaise}` : null;
   const stale = !card && !!a.emi && d.owed > 0 && (!lastPaid || daysBetween(lastPaid, todayISO) > 40);
 
   function pay() {
     if (!payPaise) return setPayMsg({ error: true, text: 'Enter the amount paid.' });
     if (!payDate) return setPayMsg({ error: true, text: 'Enter the date as YYYY-MM-DD.' });
     if (!fromId) return setPayMsg({ error: true, text: 'Pick the account you paid from.' });
+    const dup = dupOk === payKey ? null : findDuplicateLoanPayment(store, a, payDate, payPaise);
+    if (dup) {
+      setDupOk(payKey);
+      haptic.warning();
+      return setPayMsg({
+        error: true,
+        text: `Looks like a duplicate: ${inr(dup.principal + dup.interest)} is already recorded on ${formatDate(dup.date)}. Tap “Record anyway” if this is a separate payment, or delete the old one under Payments.`,
+      });
+    }
     try {
       if (split) {
         const r = recordLoanPayment(store, {
@@ -127,6 +143,7 @@ export default function LoanDetail() {
         });
         setPayMsg({ error: false, text: `Recorded ${inr(payPaise)}.` });
       }
+      setDupOk(null);
     } catch (e) {
       setPayMsg({ error: true, text: e instanceof Error ? e.message : String(e) });
     }
@@ -275,7 +292,7 @@ export default function LoanDetail() {
           ) : null}
           <Hint error={payMsg?.error}>{payMsg?.text}</Hint>
           <Button mode="contained" icon="check" onPress={pay} style={styles.stretch}>
-            Record payment
+            {payKey && dupOk === payKey ? 'Record anyway' : 'Record payment'}
           </Button>
         </Section>
       ) : null}
@@ -344,17 +361,39 @@ export default function LoanDetail() {
       ) : null}
 
       {payments.length ? (
-        <ListGroup title="Payments">
-          {payments.map((x) => (
-            <ListRow
-              key={x.id}
-              icon="cash-check"
-              title={formatDate(x.date)}
-              description={x.interest ? `${inr(x.principal)} principal · ${inr(x.interest)} interest` : undefined}
-              right={<Money value={x.principal + x.interest} style={[type.amount, { color: p.ink }]} />}
-            />
-          ))}
-        </ListGroup>
+        <View style={{ gap: space.sm }}>
+          <ListGroup title="Payments">
+            {payments.map((x) =>
+              deleteId === x.id ? (
+                <ListRow
+                  key={x.id}
+                  icon="delete-outline"
+                  danger
+                  title="Tap again to delete"
+                  description={`${formatDate(x.date)} · ${x.interest ? 'principal and interest' : 'this payment'} will be removed`}
+                  right={<Money value={x.principal + x.interest} style={[type.amount, { color: p.danger }]} />}
+                  onPress={() => {
+                    deleteTransaction(store, x.id);
+                    haptic.warning();
+                    setDeleteId(null);
+                    setDupOk(null);
+                  }}
+                />
+              ) : (
+                <ListRow
+                  key={x.id}
+                  icon="cash-check"
+                  title={formatDate(x.date)}
+                  description={x.interest ? `${inr(x.principal)} principal · ${inr(x.interest)} interest` : undefined}
+                  right={<Money value={x.principal + x.interest} style={[type.amount, { color: p.ink }]} />}
+                  onPress={() => setDeleteId(x.id)}
+                  accessibilityLabel={`Payment on ${formatDate(x.date)}. Tap to delete.`}
+                />
+              ),
+            )}
+          </ListGroup>
+          <Text style={[type.bodySm, { color: p.inkMuted, paddingHorizontal: space.xs }]}>Entered a payment twice? Tap it, then tap again to delete it.</Text>
+        </View>
       ) : null}
 
       <Section

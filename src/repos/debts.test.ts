@@ -7,6 +7,7 @@ import type { Store } from '@/db/store';
 import {
   debtSummary,
   EMI_CATEGORY_ID,
+  findDuplicateLoanPayment,
   financialYearStart,
   lastLoanPayment,
   loanPayments,
@@ -18,7 +19,7 @@ import { saveAccount } from './manage';
 import { listRecurring, markPaid, postDueRecurring, saveRecurring } from './recurring';
 import { accountBalances, periodTotals } from './reports';
 import { createFamily, familyId, listAccounts } from './setup';
-import { addTransaction, listTransactions } from './transactions';
+import { addTransaction, deleteTransaction, listTransactions } from './transactions';
 
 function family(node = 'aaaa'): { s: Store; bank: string; card: string } {
   const s = makeStore(node);
@@ -222,5 +223,59 @@ describe('debt summary', () => {
     const partner = makeStore('bbbb');
     importFile(partner, (await buildSyncFile(s, { deviceName: 'A', key })).bytes, key);
     expect(listAccounts(partner).find((a) => a.id === loan)).toMatchObject({ rateBp: 850, loanAmount: 40_00_000_00, loanKind: 'home' });
+  });
+});
+
+describe('deleting and duplicate loan payments', () => {
+  it('deletes both halves of an EMI when either half is deleted', () => {
+    const { s, bank } = family();
+    const loan = homeLoan(s);
+    const before = owed(s, loan);
+    const emi = emiFor(30_00_000_00, 8.5, 240);
+    const a = recordLoanPayment(s, { loanId: loan, fromAccountId: bank, date: '2026-12-03', amount: emi });
+    const b = recordLoanPayment(s, { loanId: loan, fromAccountId: bank, date: '2026-12-03', amount: emi });
+    expect(loanPayments(s, loan)).toHaveLength(2);
+
+    // From the loan screen: the principal half.
+    deleteTransaction(s, a.id);
+    // From Activity: the interest half.
+    deleteTransaction(s, `${b.id}-i`);
+
+    expect(loanPayments(s, loan)).toHaveLength(0);
+    expect(listTransactions(s).filter((t) => t.id.startsWith(a.id) || t.id.startsWith(b.id))).toHaveLength(0);
+    expect(owed(s, loan)).toBe(before);
+  });
+
+  it('leaves unrelated transactions alone', () => {
+    const { s, bank } = family();
+    const id = addTransaction(s, { date: '2026-12-03', amount: 500_00, kind: 'expense', accountId: bank, categoryId: null });
+    const other = addTransaction(s, { date: '2026-12-03', amount: 700_00, kind: 'expense', accountId: bank, categoryId: null });
+    deleteTransaction(s, id);
+    expect(listTransactions(s).map((t) => t.id)).toContain(other);
+  });
+
+  it('flags a second EMI into a loan within ~20 days', () => {
+    const { s, bank } = family();
+    const loan = homeLoan(s);
+    const acc = listAccounts(s).find((x) => x.id === loan)!;
+    const emi = emiFor(30_00_000_00, 8.5, 240);
+    expect(findDuplicateLoanPayment(s, acc, '2026-12-03', emi)).toBeNull();
+    const r = recordLoanPayment(s, { loanId: loan, fromAccountId: bank, date: '2026-12-03', amount: emi });
+    expect(findDuplicateLoanPayment(s, acc, '2026-12-03', emi)?.id).toBe(r.id);
+    expect(findDuplicateLoanPayment(s, acc, '2026-12-10', 5_000_00)?.id).toBe(r.id);
+    // Next month's EMI is not a duplicate.
+    expect(findDuplicateLoanPayment(s, acc, '2027-01-03', emi)).toBeNull();
+    // Once deleted, it no longer counts.
+    deleteTransaction(s, r.id);
+    expect(findDuplicateLoanPayment(s, acc, '2026-12-03', emi)).toBeNull();
+  });
+
+  it('flags a card payment only when the same amount is paid the same day', () => {
+    const { s, bank, card } = family();
+    const acc = listAccounts(s).find((x) => x.id === card)!;
+    addTransaction(s, { date: '2026-12-03', amount: 5_000_00, kind: 'transfer', accountId: bank, toAccountId: card });
+    expect(findDuplicateLoanPayment(s, acc, '2026-12-03', 5_000_00)).not.toBeNull();
+    expect(findDuplicateLoanPayment(s, acc, '2026-12-03', 3_000_00)).toBeNull();
+    expect(findDuplicateLoanPayment(s, acc, '2026-12-04', 5_000_00)).toBeNull();
   });
 });
