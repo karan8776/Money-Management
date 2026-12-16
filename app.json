@@ -3,6 +3,9 @@
     "name": "Family Money",
     "slug": "family-money",
     "version": "0.5.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "familymoney",
@@ -155,6 +158,9 @@
       }
     },
     "owner": "karan48s-team",
-    "backgroundColor": "#0B0C0B"
+    "backgroundColor": "#0B0C0B",
+    "updates": {
+      "url": "https://u.expo.dev/83361d85-db6c-410b-a3b1-994d133b4918"
+    }
   }
 }
