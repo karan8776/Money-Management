@@ -96,10 +96,23 @@ export function HiddenAware({ text, ...rest }: Parameters<typeof AnimatedAmount>
 const KEYS: AmountKey[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'];
 
 /**
- * The amount keypad: 3×4 keys of at least 60pt with a key haptic each. Long-press ⌫ to clear.
+ * The amount keypad: 3×4 keys with a key haptic each, 60pt high unless `keyHeight` says otherwise
+ * (keep it at 48 or more). Long-press ⌫ to clear.
  * Calls `onReject` when a key would make the amount invalid (so the caller can shake).
  */
-export function AmountPad({ value, onChange, onReject, style }: { value: string; onChange: (raw: string) => void; onReject?: () => void; style?: StyleProp<ViewStyle> }) {
+export function AmountPad({
+  value,
+  onChange,
+  onReject,
+  keyHeight = 60,
+  style,
+}: {
+  value: string;
+  onChange: (raw: string) => void;
+  onReject?: () => void;
+  keyHeight?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
   const p = useTokens();
   const press = (k: AmountKey) => {
     const next = applyKey(value, k);
@@ -120,7 +133,7 @@ export function AmountPad({ value, onChange, onReject, style }: { value: string;
           onLongPress={k === 'back' ? () => onChange('') : undefined}
           delayLongPress={350}
           accessibilityLabel={k === 'back' ? 'Delete. Hold to clear' : k === '.' ? 'Decimal point' : k}
-          style={[styles.key, { backgroundColor: k === 'back' ? 'transparent' : p.mode === 'dark' ? p.surface : p.surface }]}
+          style={[styles.key, { height: keyHeight, backgroundColor: k === 'back' ? 'transparent' : p.mode === 'dark' ? p.surface : p.surface }]}
         >
           {k === 'back' ? (
             <Icon name="backspace-outline" size={26} color={p.ink} />
@@ -138,5 +151,5 @@ export { applyKey };
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', overflow: 'hidden' },
   pad: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, columnGap: 8 },
-  key: { flexBasis: '31%', flexGrow: 1, height: 60, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  key: { flexBasis: '31%', flexGrow: 1, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
 });

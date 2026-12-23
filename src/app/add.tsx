@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { TextInput } from 'react-native-paper';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,7 +26,7 @@ import { useStore } from '@/ui/data';
 import { haptic } from '@/ui/haptics';
 import { AmountPad, AnimatedAmount, Button, Chip, IconButton, keypadText, ListRow, Pressable, SegmentedControl, Sheet, Toggle, ToggleRow, useShake } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
-import { spring } from '@/ui/motion';
+import { fadeIn, spring } from '@/ui/motion';
 import { useTokens } from '@/ui/theme';
 import { radius, space, type } from '@/ui/tokens';
 
@@ -69,7 +69,9 @@ export default function AddTransaction() {
   const [forMemberId, setForMemberId] = useState<string | null>(editing ? (editing.forMemberId ?? (editing.isShared ? null : editing.memberId)) : null);
   const [payBackChoice, setPayBackChoice] = useState<boolean | null>(editing ? editing.payBack : params.payBack ? params.payBack === '1' : null);
   const [catSheet, setCatSheet] = useState(false);
-  const [typing, setTyping] = useState(false);
+  // The keypad is open to start a new entry, then steps aside for the form. Tapping the amount brings it back.
+  const [padOpen, setPadOpen] = useState(!editing && !params.amount);
+  const formRef = useRef<ScrollViewInstance>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState(0);
   const [shakeStyle, shake] = useShake();
@@ -100,6 +102,12 @@ export default function AddTransaction() {
   }, [ordered, selectedCat]);
   const suggestions = useMemo(() => merchantSuggestions(store, merchant), [store, merchant]);
 
+  function openPad() {
+    Keyboard.dismiss();
+    setPadOpen(true);
+  }
+  const closePad = () => setPadOpen(false);
+
   function onMerchant(m: string, forKind: TxKind = kind) {
     setMerchant(m);
     if (!categoryTouched && forKind !== 'transfer') {
@@ -119,6 +127,7 @@ export default function AddTransaction() {
     const paise = parseRupeesToPaise(amount);
     if (!paise) {
       shake();
+      openPad();
       return setError('Enter an amount first');
     }
     try {
@@ -159,6 +168,8 @@ export default function AddTransaction() {
         setForMemberId(null);
         setPayBackChoice(null);
         setSavedCount((n) => n + 1);
+        openPad();
+        formRef.current?.scrollTo({ y: 0, animated: false });
       } else goBack();
     } catch (e) {
       haptic.error();
@@ -193,16 +204,19 @@ export default function AddTransaction() {
         <Pressable
           feedback="none"
           scaleTo={1}
-          onPress={() => {
-            Keyboard.dismiss();
-            setTyping(false);
-          }}
+          onPress={openPad}
           accessibilityLabel={`Amount ${amount || 'zero'} rupees`}
+          accessibilityHint={padOpen ? undefined : 'Opens the keypad'}
           style={styles.amountBox}
         >
           <Animated.View style={shakeStyle}>
             <AnimatedAmount text={keypadText(amount)} anchor="left" color={amount ? kindText : p.inkFaint} size={amount.length > 8 ? 44 : 56} />
           </Animated.View>
+          {!padOpen ? (
+            <View style={styles.padHint}>
+              <Icon name="dialpad" size={20} color={p.inkMuted} />
+            </View>
+          ) : null}
         </Pressable>
         <View style={styles.amountNote}>
           {error ? (
@@ -222,7 +236,15 @@ export default function AddTransaction() {
         </View>
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.details} keyboardShouldPersistTaps="handled">
+      {/* Scrolling or tapping the form hides the keypad. On touch end, so nothing moves under a press. */}
+      <ScrollView
+        ref={formRef}
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.details}
+        keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={closePad}
+        onTouchEnd={closePad}
+      >
         {kind !== 'transfer' ? (
           <>
             <TextInput
@@ -232,8 +254,7 @@ export default function AddTransaction() {
               label={kind === 'income' ? 'From (e.g. employer)' : 'Paid to (shop, app, person)'}
               value={merchant}
               onChangeText={onMerchant}
-              onFocus={() => setTyping(true)}
-              onBlur={() => setTyping(false)}
+              onFocus={closePad}
               left={<TextInput.Icon icon="storefront-outline" />}
             />
             {suggestions.length ? (
@@ -368,8 +389,7 @@ export default function AddTransaction() {
           label="Note (optional)"
           value={note}
           onChangeText={setNote}
-          onFocus={() => setTyping(true)}
-          onBlur={() => setTyping(false)}
+          onFocus={closePad}
           left={<TextInput.Icon icon="note-text-outline" />}
         />
 
@@ -400,9 +420,15 @@ export default function AddTransaction() {
         ) : null}
       </ScrollView>
 
-      {/* Keypad and actions. The keypad steps aside while typing a payee or note. */}
-      <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, space.md), borderTopColor: p.hairline, backgroundColor: p.bg }]}>
-        {!typing ? <AmountPad value={amount} onChange={(v) => (setError(null), setAmount(v))} onReject={shake} /> : null}
+      <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom + space.sm, space.md), borderTopColor: p.hairline, backgroundColor: p.bg }]}>
+        {padOpen ? (
+          <Animated.View entering={Platform.OS === 'web' ? undefined : fadeIn}>
+            <Button compact icon="chevron-down" onPress={closePad} style={styles.done} accessibilityLabel="Done, hide the keypad">
+              Done
+            </Button>
+            <AmountPad value={amount} onChange={(v) => (setError(null), setAmount(v))} onReject={shake} keyHeight={52} />
+          </Animated.View>
+        ) : null}
         <View style={styles.actions}>
           {!editing ? (
             <Button mode="tonal" onPress={() => save(true)} style={{ flex: 1 }} feedback="none">
@@ -549,6 +575,7 @@ function CorrectionSheet(props: {
 const styles = StyleSheet.create({
   top: { paddingHorizontal: 20, paddingTop: space.md, gap: space.sm, width: '100%', maxWidth: 640, alignSelf: 'center' },
   amountBox: { alignItems: 'center', justifyContent: 'center', minHeight: 84, paddingTop: space.sm },
+  padHint: { position: 'absolute', right: space.sm, top: 0, bottom: 0, justifyContent: 'center' },
   amountNote: { alignItems: 'center', justifyContent: 'center', minHeight: 36 },
   saved: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   details: { paddingHorizontal: 20, paddingBottom: space.xxl, gap: space.md, width: '100%', maxWidth: 640, alignSelf: 'center' },
@@ -560,6 +587,7 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 2, height: 40 },
   editRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.sm },
   bottom: { paddingHorizontal: 20, paddingTop: space.md, gap: space.md, borderTopWidth: StyleSheet.hairlineWidth, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  done: { height: 32, alignSelf: 'flex-end', marginTop: -space.xs, marginBottom: space.xs },
   actions: { flexDirection: 'row', gap: space.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
   gridCell: { width: '25%', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 2, borderRadius: radius.md, borderWidth: 1, borderColor: 'transparent' },
