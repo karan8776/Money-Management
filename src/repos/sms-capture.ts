@@ -10,6 +10,7 @@ import { guessBank } from '@/import/categorize';
 import { parseBankMessage, splitMessages, type BankMessage, type Instrument, type SkipReason } from '@/import/sms';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
+import { defaultPayBack } from './between';
 import { DEVICE, listAccounts, listCategories } from './setup';
 import { learnFromCorrections, suggestCategoryDetail, type Correction } from './categorize';
 import { existingTransactionIds, findAlreadyEntered, movementClassifier, type AlreadyEntered } from './statement-import';
@@ -155,7 +156,7 @@ function typesFor(instrument: Instrument | null): Account['type'][] {
 
 /** The account a message is about: remembered for its digits, named with them, or the only one of its bank and type. */
 export function matchAccount(store: Store, m: BankMessage, accs: Account[] = listAccounts(store)): { accountId: string | null; sure: boolean } {
-  const usable = accs.filter((a) => a.type !== 'investment' && a.type !== 'loan');
+  const usable = accs.filter((a) => a.tracked && a.type !== 'investment' && a.type !== 'loan');
   const key = accountKey(m);
   if (key) {
     const remembered = store.getDevice(key) ?? store.getFamilySetting<string | null>(key, null);
@@ -330,7 +331,7 @@ export function applyAiPicks(store: Store, items: CaptureItem[], asked: CaptureI
     const natural: TxKind = m.direction === 'debit' ? 'expense' : 'income';
     const merchant = pick.payee && rawPayee(i.merchant) ? pick.payee : i.merchant;
 
-    const accountId = !i.accountSure && pick.accountId && usable.has(pick.accountId) ? pick.accountId : i.accountId;
+    const accountId = !i.accountSure && pick.accountId && usable.get(pick.accountId)?.tracked ? pick.accountId : i.accountId;
     const local = accountId ? classify(store, m, merchant, accountId) : null;
     const fixedTransfer = (m.atm || m.cardBill || m.cardPaymentReceived) && local?.kind === 'transfer';
 
@@ -494,15 +495,19 @@ export function saveCaptured(store: Store, items: CaptureItem[], opts: { remembe
       const outflow = item.message.direction === 'debit';
       const transfer = item.kind === 'transfer' && !!item.counterAccountId && item.counterAccountId !== item.accountId;
       const kind: TxKind = transfer ? 'transfer' : outflow ? 'expense' : 'income';
-      store.insert('transactions', {
-        id: item.id,
-        date: item.date,
-        amount: item.message.amount,
+      const moved = {
         kind,
         accountId: transfer && !outflow ? item.counterAccountId! : item.accountId,
         toAccountId: transfer ? (outflow ? item.counterAccountId : item.accountId) : null,
-        categoryId: kind === 'transfer' ? null : item.categoryId,
         memberId: account.ownerId ?? me,
+      };
+      store.insert('transactions', {
+        ...moved,
+        id: item.id,
+        date: item.date,
+        amount: item.message.amount,
+        categoryId: kind === 'transfer' ? null : item.categoryId,
+        payBack: defaultPayBack(store, moved),
         merchant: item.merchant.trim() || null,
         note: null,
         isShared: true,

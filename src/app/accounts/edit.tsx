@@ -10,7 +10,7 @@ import { listGoals } from '@/repos/goals';
 import { archiveAccount, saveAccount } from '@/repos/manage';
 import { recordValuation } from '@/repos/networth';
 import { accountById } from '@/repos/reports';
-import { listMembers } from '@/repos/setup';
+import { DEVICE, listMembers } from '@/repos/setup';
 import { ACCOUNT_TYPES, ASSET_CLASSES, CARD_TYPICAL_PCT, INVEST_KINDS, investKindInfo, LOAN_KINDS, loanKindInfo } from '@/seed/defaults';
 import { bpToInput, inputToBp } from '@/ui/format';
 import { useStore } from '@/ui/data';
@@ -50,6 +50,10 @@ export default function EditAccount() {
   const [loanAmount, setLoanAmount] = useState(existing?.loanAmount ? paiseToInput(existing.loanAmount) : '');
   const loan = type === 'loan';
   const [isPrivate, setIsPrivate] = useState(existing?.isPrivate ?? false);
+  // An account of someone else's that you only send money to.
+  const [trackedChoice, setTracked] = useState(existing?.tracked ?? true);
+  const canUntrack = (type === 'bank' || type === 'wallet' || type === 'cash') && ownerId !== null && ownerId !== store.getDevice(DEVICE.meMemberId);
+  const tracked = !canUntrack || trackedChoice;
   const [error, setError] = useState<string | null>(null);
 
   function save() {
@@ -76,6 +80,7 @@ export default function EditAccount() {
           ownerId,
           openingBalance: owes ? -amount : amount,
           isPrivate,
+          tracked,
           investKind: invest ? investKind : null,
           assetClass: invest ? assetClass : null,
           startDate: invest ? start : null,
@@ -124,6 +129,18 @@ export default function EditAccount() {
             </Chip>
           ))}
         </Choices>
+        {canUntrack ? (
+          <ToggleRow
+            title="Track this account’s balance"
+            description={
+              tracked
+                ? 'Counts in net worth and the forecast. For an account whose spending is recorded here.'
+                : 'Only for sending money to them and getting it back. Left out of net worth and the forecast.'
+            }
+            value={tracked}
+            onValueChange={setTracked}
+          />
+        ) : null}
       </Section>
 
       {invest ? (
@@ -175,6 +192,7 @@ export default function EditAccount() {
         </Section>
       ) : null}
 
+      {tracked ? (
       <Section title={invest ? 'Value' : owes ? 'What you owe' : 'Balance'}>
         <View style={{ gap: space.xs }}>
           <Field
@@ -246,8 +264,9 @@ export default function EditAccount() {
           </>
         ) : null}
       </Section>
+      ) : null}
 
-      {!owes && goals.length ? (
+      {!owes && tracked && goals.length ? (
         <Section title="Counts towards a goal">
           <Choices>
             <Chip selected={goalId === null} onPress={() => setGoalId(null)}>

@@ -21,6 +21,7 @@ import {
 import { readTable, type Table } from '@/import/table';
 import { toHex, utf8Encode } from '@/lib/bytes';
 
+import { defaultPayBack } from './between';
 import { accountBalances } from './reports';
 import { DEVICE, listAccounts } from './setup';
 import { learnFromCorrections, suggestCategoryDetail, type Correction } from './categorize';
@@ -109,7 +110,7 @@ export function openStatement(store: Store, bytes: Uint8Array, fileName: string,
   const preamble = table.slice(0, Math.max(0, headerRow)).flat().join(' ');
   const name = match?.name ?? guessBank(`${fileName} ${preamble}`);
 
-  const accs = listAccounts(store).filter((a) => a.type !== 'investment');
+  const accs = listAccounts(store).filter((a) => a.tracked && a.type !== 'investment');
   const remembered = store.getDevice(`${ACCOUNT_PREFIX}${hash(signature)}`);
   const byName = name ? accs.find((a) => a.name.toLowerCase().includes(name.split(' ')[0].toLowerCase())) : undefined;
   const last = store.getDevice(DEVICE.lastAccountId);
@@ -222,7 +223,7 @@ export function suggestCategoryFor(store: Store, merchant: string, text: string,
 export function movementClassifier(store: Store, accountId: string): (direction: Direction, merchant: string, text: string, hints?: MovementHints) => Movement {
   const account = store.read.select().from(accounts).where(eq(accounts.id, accountId)).get();
   if (!account) throw new Error('Pick an account.');
-  const accs = listAccounts(store);
+  const accs = listAccounts(store).filter((a) => a.tracked);
   const cashAccount = accs.find((a) => a.type === 'cash' && a.id !== accountId);
   const cards = accs.filter((a) => a.type === 'credit_card' && a.id !== accountId);
   const banks = accs.filter((a) => a.type === 'bank' && a.id !== accountId);
@@ -364,6 +365,7 @@ export function commitImport(
 ): ImportOutcome {
   const account = store.read.select().from(accounts).where(eq(accounts.id, opts.accountId)).get();
   if (!account) throw new Error('Pick an account to import into.');
+  const me = store.getDevice(DEVICE.meMemberId);
   const now = new Date().toISOString();
   let imported = 0;
   const corrections: Correction[] = [];
@@ -374,15 +376,20 @@ export function commitImport(
       const kind: TxKind = transfer ? 'transfer' : item.kind === 'transfer' ? (item.row.direction === 'debit' ? 'expense' : 'income') : item.kind;
       const outflow = item.row.direction === 'debit';
       const note = item.row.description && item.row.description !== item.merchant ? item.row.description.slice(0, 300) : null;
-      store.insert('transactions', {
-        id: item.id,
-        date: item.row.date,
-        amount: item.row.amount,
+      const moved = {
         kind,
         accountId: transfer && !outflow ? item.counterAccountId! : opts.accountId,
         toAccountId: transfer ? (outflow ? item.counterAccountId : opts.accountId) : null,
+        // Moving money out of or into a joint account: the person importing stands for it (see `domain/between.ts`).
+        memberId: account.ownerId ?? (transfer ? me : null),
+      };
+      store.insert('transactions', {
+        ...moved,
+        id: item.id,
+        date: item.row.date,
+        amount: item.row.amount,
         categoryId: kind === 'transfer' ? null : item.categoryId,
-        memberId: account.ownerId,
+        payBack: defaultPayBack(store, moved),
         merchant: item.merchant.trim() || null,
         note,
         isShared: true,
@@ -404,7 +411,7 @@ export function commitImport(
     const rows = opts.items.map((i) => i.row).filter((r) => r.balance !== null);
     const last = rows[rows.length - 1];
     if (last) {
-      const app = accountBalances(store, last.date).find((b) => b.account.id === opts.accountId)?.balance;
+      const app = accountBalances(store, last.date, { untracked: true }).find((b) => b.account.id === opts.accountId)?.balance;
       if (app !== undefined) reconcile = { date: last.date, statement: last.balance!, app, difference: last.balance! - app };
     }
   }

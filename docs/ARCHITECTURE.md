@@ -49,6 +49,14 @@ Synced family tables (`members`, `accounts`, `categories`, `transactions`, `budg
 `family_settings`, `valuations`, `goals`, `goal_contributions`, `policies`) all have `id`, `hlc` (latest change) and `deleted` (tombstone). Rows are never hard-deleted, so
 deletions sync too.
 
+Money between members (`domain/between.ts`, `repos/between.ts`): `transactions.for_member_id` is who an expense was for
+(null = household) and `pay_back` marks a payment that counts in the balance. The receiver (the member an expense was
+for, or the owner of the account a transfer went to) owes the giver (the payer, or the owner of the account it came
+from); a joint account stands for the transaction's `member_id`. The balance is always computed from the transactions,
+never stored, so it converges like they do; payments in a private account stay out of the partner's. An account with
+`tracked = false` is one the family only sends money to: `accountBalances` leaves it out unless asked, and SMS and
+statement matching never pick it as the account a message is about (it can still be the other side of a transfer).
+
 Investments are accounts of type `investment` (with `invest_kind`, `asset_class`, `start_date`, `maturity_date`,
 `rate_bp`). Their cost is the opening balance plus net transfers; their market value is the latest row in `valuations`
 (id `val-<account>-<date>`) plus every flow after that date. Any account can carry a `goal_id`; a goal's progress is the
@@ -166,7 +174,8 @@ carries exactly the same change sets.
 
 ## Verification
 
-- `npm test`: 392 unit tests.
+- `npm test`: 444 unit tests.
+  - Money between members: paid for, sent, paid back, overpaid, joint and untracked accounts, recurring, sync, bank SMS.
   - Money/lakh-crore formatting, salary-cycle periods, budget pace, month-end recurring dates, insights.
   - HLC ordering; two phones converging after concurrent edits in any order; relay through a third phone; private-account
     filtering; malformed-change rejection.

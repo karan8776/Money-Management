@@ -36,7 +36,7 @@ Offline has four weaknesses. Here is how the app handles each:
   - **Category auto-suggested from the merchant**, learned from your own history.
   - Remembers the last account.
   - "Paid by" (you or your wife).
-  - Household or personal.
+  - Who it was **for**: the household, or one member ("personal" = the member who paid).
   - Quick date picks.
   - "Save & add more".
 - **Activity**:
@@ -49,6 +49,14 @@ Offline has four weaknesses. Here is how the app handles each:
   - Running balances and card dues; credit-card bill payments are entered as transfers.
   - Net worth.
   - **Private accounts** that never leave your phone.
+- **Between you** (More, and a card on Home while something is owed):
+  - Records expenses paid for another member, money sent to them and money they send back, once or as a recurring item.
+  - Only payments marked **to be paid back** make up the balance, so household money and gifts aren't debts. A transfer
+    to someone who is owed money is marked as paying it back by itself, also from bank SMS and statements.
+  - **Settle up** fills in the transfer for the amount due. The app records payments; it doesn't make them.
+  - An account "for sending money to them" (offered when adding a member) isn't tracked: it is left out of net worth, the
+    forecast and the health score, and bank messages are never taken to be about it.
+  - Choose their account once in the SMS review, for money out and for money in; later messages from them are filled in.
 - **Budgets**:
   - A monthly total plus per-category limits.
   - Pace detection: on track / spending too fast / over, a marker showing how much of the month has passed, a daily allowance, and a month-end projection.

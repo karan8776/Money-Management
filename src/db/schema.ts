@@ -42,6 +42,11 @@ export const accounts = sqliteTable('accounts', {
   creditLimit: integer('credit_limit'),
   /** Private accounts (and their transactions) never leave this phone. */
   isPrivate: integer('is_private', { mode: 'boolean' }).notNull().default(false),
+  /**
+   * Off for a family member's account whose spending the app can't see (you only send money to it): it is left
+   * out of balances, net worth and the forecast, and a bank message or statement is never taken to be about it.
+   */
+  tracked: integer('tracked', { mode: 'boolean' }).notNull().default(true),
   archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
   icon: text('icon'),
   sort: integer('sort').notNull().default(0),
@@ -98,6 +103,10 @@ export const transactions = sqliteTable(
     categoryId: text('category_id'),
     /** Who paid / received. */
     memberId: text('member_id'),
+    /** Who an expense was for; null = the household. */
+    forMemberId: text('for_member_id'),
+    /** Counts in the balance between two members: to be paid back, or paying back (see `domain/between.ts`). */
+    payBack: integer('pay_back', { mode: 'boolean' }).notNull().default(false),
     merchant: text('merchant'),
     note: text('note'),
     /** JSON array of strings. */
@@ -134,6 +143,8 @@ export const recurringRules = sqliteTable('recurring_rules', {
   toAccountId: text('to_account_id'),
   categoryId: text('category_id'),
   memberId: text('member_id'),
+  forMemberId: text('for_member_id'),
+  payBack: integer('pay_back', { mode: 'boolean' }).notNull().default(false),
   merchant: text('merchant'),
   note: text('note'),
   frequency: text('frequency').$type<Frequency>().notNull(),

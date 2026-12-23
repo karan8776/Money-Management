@@ -5,6 +5,7 @@ import type { Store } from '@/db/store';
 import { today, type ISODate } from '@/domain/dates';
 
 import { suggestCategoryDetail } from './categorize';
+import { accountById } from './reports';
 import { DEVICE } from './setup';
 
 export interface TxInput {
@@ -15,6 +16,10 @@ export interface TxInput {
   toAccountId?: string | null;
   categoryId?: string | null;
   memberId?: string | null;
+  /** Who an expense was for; null = the household. */
+  forMemberId?: string | null;
+  /** Counts in the balance between two members (see `domain/between.ts`). */
+  payBack?: boolean;
   merchant?: string | null;
   note?: string | null;
   isShared?: boolean;
@@ -38,6 +43,8 @@ function clean(input: TxInput): TxInput {
     note: input.note?.trim() || null,
     toAccountId: input.kind === 'transfer' ? input.toAccountId : null,
     categoryId: input.kind === 'transfer' ? null : input.categoryId ?? null,
+    forMemberId: input.kind === 'expense' ? input.forMemberId : null,
+    payBack: input.kind === 'income' ? false : input.payBack,
   };
 }
 
@@ -49,7 +56,8 @@ export function addTransaction(store: Store, input: TxInput): string {
     source: tx.source ?? 'manual',
     createdAt: new Date().toISOString(),
   });
-  store.setDevice(DEVICE.lastAccountId, tx.accountId);
+  // The next payment starts from this account, unless it is one you only send money to.
+  if (accountById(store, tx.accountId)?.tracked !== false) store.setDevice(DEVICE.lastAccountId, tx.accountId);
   return id;
 }
 
@@ -174,6 +182,8 @@ export function duplicateTransaction(store: Store, id: string): string | null {
     toAccountId: t.toAccountId,
     categoryId: t.categoryId,
     memberId: t.memberId,
+    forMemberId: t.forMemberId,
+    payBack: t.payBack,
     merchant: t.merchant,
     note: t.note,
     isShared: t.isShared,

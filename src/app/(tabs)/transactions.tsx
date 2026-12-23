@@ -226,13 +226,17 @@ export default function Activity() {
           const to = tx.toAccountId ? accounts.get(tx.toAccountId) : undefined;
           const m = tx.memberId ? memberMap.get(tx.memberId) : undefined;
           const title = tx.kind === 'transfer' ? `${acc?.name ?? '?'} → ${to?.name ?? '?'}` : tx.merchant || c?.name || 'Uncategorized';
+          // Who it was for comes first, so a narrow row doesn't cut it off.
+          const forOther = tx.forMemberId && tx.forMemberId !== tx.memberId ? `For ${memberMap.get(tx.forMemberId)?.name ?? '?'}` : null;
           const sub = [
+            forOther,
+            tx.payBack ? (tx.kind === 'transfer' ? 'In your balance' : 'to be paid back') : null,
             tx.kind === 'transfer' ? 'Transfer' : tx.merchant ? c?.name : null,
             tx.kind !== 'transfer' ? acc?.name : null,
             m ? `${m.emoji} ${m.name}` : null,
             tx.note,
             tx.source === 'recurring' ? '🔁' : null,
-            !tx.isShared ? 'personal' : null,
+            !forOther && !tx.isShared ? 'personal' : null,
           ]
             .filter(Boolean)
             .join(' · ');

@@ -10,6 +10,7 @@ import { formatDate, today } from '@/domain/dates';
 import { formatINR } from '@/domain/money';
 import { daysElapsed, periodLengthDays, shiftPeriod } from '@/domain/period';
 import { daysSinceBackup } from '@/platform/startup';
+import { balancesWithMe } from '@/repos/between';
 import { buildDashboard } from '@/repos/dashboard';
 import { cashFlow, type CashFlow } from '@/repos/forecast';
 import { goalViews, lastMonthSurplus } from '@/repos/goals';
@@ -19,6 +20,7 @@ import { pendingCount } from '@/repos/sms-inbox';
 import { DEVICE, listMembers, monthStartDay, SETTINGS } from '@/repos/setup';
 import { taxNudge, type TaxNudge } from '@/repos/tax';
 import { accountIcon } from '@/seed/defaults';
+import { balanceText } from '@/ui/between';
 import { TrendBars } from '@/ui/charts';
 import { Card, CategoryAvatar, EmptyState, Icon, Money, SectionTitle } from '@/ui/components';
 import { useHideAmounts, useQuery, useStore } from '@/ui/data';
@@ -66,6 +68,7 @@ export default function Home() {
     [offset, d.period],
   );
   const smsPending = useQuery(pendingCount);
+  const owed = useQuery((s) => (offset === 0 ? balancesWithMe(s).filter((b) => b.balance !== 0) : []), [offset]);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const overall = d.budgets.find((b) => b.budget.categoryId === null);
@@ -219,6 +222,17 @@ export default function Home() {
             <ForecastTile cf={cash} />
           </Block>
         ) : null}
+
+        {/* Money between you and another member, while something is owed */}
+        {owed.map(({ member: m, balance }) => (
+          <LinkCard
+            key={m.id}
+            icon="account-switch-outline"
+            kicker="Between you"
+            title={balanceText(m.name, balance, hidden)}
+            onPress={() => router.push({ pathname: '/between', params: { memberId: m.id } })}
+          />
+        ))}
 
         {/* Insights */}
         {d.insights.length ? (
