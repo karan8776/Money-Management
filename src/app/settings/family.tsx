@@ -4,11 +4,11 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Dialog, Portal } from 'react-native-paper';
 
 import type { Member } from '@/db/schema';
-import { saveMember } from '@/repos/manage';
+import { addMemberAccount, saveMember } from '@/repos/manage';
 import { DEVICE, listMembers, monthStartDay, SETTINGS } from '@/repos/setup';
 import { MEMBER_COLORS } from '@/seed/defaults';
 import { useQuery, useStore } from '@/ui/data';
-import { Button, Chip, Field, Hint, IconButton, ListGroup, ListRow, Pressable, Section, SegmentedControl } from '@/ui/kit';
+import { Button, Chip, Field, Hint, IconButton, ListGroup, ListRow, Pressable, Section, SegmentedControl, ToggleRow } from '@/ui/kit';
 import { useTokens } from '@/ui/theme';
 import { layout, radius, space, type } from '@/ui/tokens';
 
@@ -24,7 +24,7 @@ export default function FamilySettings() {
   const deviceName = useQuery((s) => s.getDevice(DEVICE.deviceName) ?? '');
   const assumedReturn = useQuery((s) => s.getFamilySetting(SETTINGS.assumedReturn, 12));
 
-  const [edit, setEdit] = useState<{ id?: string; name: string; emoji: string; color: string } | null>(null);
+  const [edit, setEdit] = useState<{ id?: string; name: string; emoji: string; color: string; account: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [famDraft, setFamDraft] = useState<string | null>(null);
   const [devDraft, setDevDraft] = useState<string | null>(null);
@@ -32,8 +32,8 @@ export default function FamilySettings() {
   const openEdit = (m?: Member) =>
     setEdit(
       m
-        ? { id: m.id, name: m.name, emoji: m.emoji, color: m.color }
-        : { name: '', emoji: '🙂', color: MEMBER_COLORS[members.length % MEMBER_COLORS.length] },
+        ? { id: m.id, name: m.name, emoji: m.emoji, color: m.color, account: false }
+        : { name: '', emoji: '🙂', color: MEMBER_COLORS[members.length % MEMBER_COLORS.length], account: true },
     );
 
   return (
@@ -137,6 +137,14 @@ export default function FamilySettings() {
                 </Pressable>
               ))}
             </View>
+            {edit && !edit.id ? (
+              <ToggleRow
+                title="Add an account for sending money to them"
+                description="Records what you send and what they pay back, without counting it as spending or income."
+                value={edit.account}
+                onValueChange={(account) => setEdit((x) => x && { ...x, account })}
+              />
+            ) : null}
             <Hint error>{error}</Hint>
           </Dialog.Content>
           <Dialog.Actions style={{ gap: 8 }}>
@@ -145,7 +153,11 @@ export default function FamilySettings() {
               mode="contained"
               onPress={() => {
                 try {
-                  if (edit) saveMember(store, { name: edit.name, emoji: edit.emoji, color: edit.color }, edit.id);
+                  if (edit)
+                    store.batch(() => {
+                      const id = saveMember(store, { name: edit.name, emoji: edit.emoji, color: edit.color }, edit.id);
+                      if (!edit.id && edit.account) addMemberAccount(store, { id, name: edit.name });
+                    });
                   setEdit(null);
                   setError(null);
                 } catch (e) {

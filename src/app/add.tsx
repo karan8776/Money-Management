@@ -20,10 +20,11 @@ import {
   suggestCategory,
   updateTransaction,
 } from '@/repos/transactions';
+import { usePayBack } from '@/ui/between';
 import { CategoryAvatar, Icon, useTone } from '@/ui/components';
 import { useStore } from '@/ui/data';
 import { haptic } from '@/ui/haptics';
-import { AmountPad, AnimatedAmount, Button, Chip, IconButton, keypadText, ListRow, Pressable, SegmentedControl, Sheet, Toggle, useShake } from '@/ui/kit';
+import { AmountPad, AnimatedAmount, Button, Chip, IconButton, keypadText, ListRow, Pressable, SegmentedControl, Sheet, Toggle, ToggleRow, useShake } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { spring } from '@/ui/motion';
 import { useTokens } from '@/ui/theme';
@@ -36,7 +37,7 @@ export default function AddTransaction() {
   const p = useTokens();
   const t = useTone();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id?: string; kind?: TxKind; toAccountId?: string }>();
+  const params = useLocalSearchParams<{ id?: string; kind?: TxKind; toAccountId?: string; accountId?: string; amount?: string; payBack?: string }>();
   const editing = params.id ? getTransaction(store, params.id) : undefined;
 
   const accounts = useMemo(() => listAccounts(store), [store]);
@@ -45,19 +46,28 @@ export default function AddTransaction() {
   const lastAccount = store.getDevice(DEVICE.lastAccountId);
 
   const [kind, setKind] = useState<TxKind>(editing?.kind ?? params.kind ?? 'expense');
-  const [amount, setAmount] = useState(editing ? paiseToInput(editing.amount) : '');
+  const [amount, setAmount] = useState(editing ? paiseToInput(editing.amount) : (params.amount ?? ''));
   const [categoryId, setCategoryId] = useState<string | null>(editing?.categoryId ?? null);
   const [categoryTouched, setCategoryTouched] = useState(!!editing);
   const [merchant, setMerchant] = useState(editing?.merchant ?? '');
   const [note, setNote] = useState(editing?.note ?? '');
   const [date, setDate] = useState(editing?.date ?? today());
   const presetTo = accounts.find((a) => a.id === params.toAccountId)?.id ?? null;
+  // Never starts from an account you only send money to.
+  const payable = accounts.filter((a) => a.tracked && a.id !== presetTo);
   const [accountId, setAccountId] = useState(
-    editing?.accountId ?? (accounts.find((a) => a.id === lastAccount && a.id !== presetTo)?.id || accounts.find((a) => a.id !== presetTo)?.id || ''),
+    () =>
+      editing?.accountId ??
+      accounts.find((a) => a.id === params.accountId)?.id ??
+      payable.find((a) => a.id === lastAccount)?.id ??
+      payable[0]?.id ??
+      '',
   );
   const [toAccountId, setToAccountId] = useState<string | null>(editing?.toAccountId ?? presetTo);
   const [memberId, setMemberId] = useState<string | null>(editing?.memberId ?? meId);
-  const [isShared, setIsShared] = useState(editing?.isShared ?? true);
+  // Who an expense was for: null = the household. "Personal" expenses are for the person who paid.
+  const [forMemberId, setForMemberId] = useState<string | null>(editing ? (editing.forMemberId ?? (editing.isShared ? null : editing.memberId)) : null);
+  const [payBackChoice, setPayBackChoice] = useState<boolean | null>(editing ? editing.payBack : params.payBack ? params.payBack === '1' : null);
   const [catSheet, setCatSheet] = useState(false);
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +77,11 @@ export default function AddTransaction() {
   const [offer, setOffer] = useState<CorrectionOffer | null>(null);
   const [offerRule, setOfferRule] = useState(true);
   const [offerOthers, setOfferOthers] = useState(true);
+
+  // Money to or from an account you only send money to: its owner is the other side, so you are this one.
+  const viaMember = kind === 'transfer' && accounts.some((a) => !a.tracked && (a.id === accountId || a.id === toAccountId));
+  const payer = viaMember ? meId : memberId;
+  const payBack = usePayBack({ kind, accountId, toAccountId, memberId: payer, forMemberId }, members, payBackChoice, editing?.id);
 
   const catKind = kind === 'income' ? 'income' : 'expense';
   const categories = useMemo(() => listCategories(store, catKind), [store, catKind]);
@@ -114,10 +129,12 @@ export default function AddTransaction() {
         accountId,
         toAccountId,
         categoryId: kind === 'transfer' ? null : categoryId,
-        memberId,
+        memberId: payer,
+        forMemberId: kind === 'expense' ? forMemberId : null,
+        payBack: payBack?.value ?? false,
         merchant,
         note,
-        isShared,
+        isShared: kind !== 'expense' || !forMemberId,
       };
       if (editing) {
         updateTransaction(store, editing.id, input);
@@ -139,6 +156,8 @@ export default function AddTransaction() {
         setNote('');
         setCategoryId(null);
         setCategoryTouched(false);
+        setForMemberId(null);
+        setPayBackChoice(null);
         setSavedCount((n) => n + 1);
       } else goBack();
     } catch (e) {
@@ -261,7 +280,11 @@ export default function AddTransaction() {
         <Label>{kind === 'transfer' ? 'From account' : kind === 'income' ? 'Into account' : 'Paid from'}</Label>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
           {accounts.map((a) => (
-            <Chip key={a.id} selected={a.id === accountId} onPress={() => setAccountId(a.id)}>
+            <Chip key={a.id} selected={a.id === accountId} onPress={() => {
+                setAccountId(a.id);
+                // Paid from an account of theirs that isn't tracked here: they paid.
+                if (kind !== 'transfer' && !a.tracked && a.ownerId) setMemberId(a.ownerId);
+              }}>
               {a.name}
             </Chip>
           ))}
@@ -279,11 +302,13 @@ export default function AddTransaction() {
                   </Chip>
                 ))}
             </ScrollView>
-            <Text style={[type.bodySm, { color: p.inkMuted }]}>For credit card bills, ATM withdrawals and moving money between accounts.</Text>
+            {!viaMember ? (
+              <Text style={[type.bodySm, { color: p.inkMuted }]}>For credit card bills, ATM withdrawals and moving money between accounts.</Text>
+            ) : null}
           </>
         ) : null}
 
-        {members.length > 1 ? (
+        {members.length > 1 && !viaMember ? (
           <>
             <Label>{kind === 'income' ? 'Received by' : 'Paid by'}</Label>
             <View style={styles.wrapRow}>
@@ -292,18 +317,27 @@ export default function AddTransaction() {
                   {m.name}
                 </Chip>
               ))}
-              {kind === 'expense' ? (
-                <Chip
-                  icon={isShared ? 'account-group-outline' : 'account-outline'}
-                  onPress={() => setIsShared((v) => !v)}
-                  accessibilityLabel={isShared ? 'Household expense. Tap to make it personal' : 'Personal expense. Tap to make it household'}
-                >
-                  {isShared ? 'Household' : 'Personal'}
-                </Chip>
-              ) : null}
             </View>
           </>
         ) : null}
+
+        {members.length > 1 && kind === 'expense' ? (
+          <>
+            <Label>For</Label>
+            <View style={styles.wrapRow}>
+              <Chip icon="account-group-outline" selected={forMemberId === null} onPress={() => setForMemberId(null)}>
+                Household
+              </Chip>
+              {members.map((m) => (
+                <Chip key={m.id} emoji={m.emoji} selected={m.id === forMemberId} onPress={() => setForMemberId(m.id)} accessibilityLabel={`For ${m.name}`}>
+                  {m.name}
+                </Chip>
+              ))}
+            </View>
+          </>
+        ) : null}
+
+        {payBack ? <ToggleRow title={payBack.title} description={payBack.description} value={payBack.value} onValueChange={setPayBackChoice} /> : null}
 
         <Label>Date</Label>
         <View style={[styles.wrapRow, { alignItems: 'center' }]}>

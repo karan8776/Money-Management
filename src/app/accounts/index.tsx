@@ -12,7 +12,9 @@ import { dark, layout, space, type } from '@/ui/tokens';
 
 export default function Accounts() {
   const p = useTokens();
-  const balances = useQuery((s) => accountBalances(s));
+  // Accounts you only send money to are listed, but not counted.
+  const all = useQuery((s) => accountBalances(s, undefined, { untracked: true }));
+  const balances = all.filter((b) => b.account.tracked);
   const members = useQuery(listMembers);
   const owner = (id: string | null) => (id ? (members.find((m) => m.id === id)?.name ?? '') : 'Joint');
 
@@ -27,7 +29,7 @@ export default function Accounts() {
         </Button>
       </HeroCard>
       {ACCOUNT_TYPES.map((t) => {
-        const list = balances.filter((b) => b.account.type === t.type);
+        const list = all.filter((b) => b.account.type === t.type);
         if (!list.length) return null;
         return (
           <ListGroup key={t.type} title={t.label}>
@@ -36,9 +38,9 @@ export default function Accounts() {
                 key={b.account.id}
                 left={<CategoryAvatar icon={accountIcon(b.account.type)} color={p.mode === 'dark' ? p.lime : p.link} size={36} />}
                 title={`${b.account.name}${b.account.isPrivate ? '  🔒' : ''}`}
-                description={`${owner(b.account.ownerId)}${b.account.isPrivate ? ' · private to this phone' : ''}`}
+                description={`${owner(b.account.ownerId)}${b.account.isPrivate ? ' · private to this phone' : ''}${b.account.tracked ? '' : ' · balance not tracked'}`}
                 right={
-                  <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} style={[type.amount, b.value < 0 ? null : { color: p.ink }]} />
+                  !b.account.tracked ? undefined : <Money value={b.value} kind={b.value < 0 ? 'expense' : undefined} style={[type.amount, b.value < 0 ? null : { color: p.ink }]} />
                 }
                 chevron
                 onPress={() =>

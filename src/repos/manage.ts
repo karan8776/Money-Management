@@ -10,6 +10,8 @@ export interface AccountInput {
   openingBalance: number;
   creditLimit?: number | null;
   isPrivate?: boolean;
+  /** Only a bank, cash or wallet account can be untracked. */
+  tracked?: boolean;
   investKind?: InvestKind | null;
   assetClass?: AssetClass | null;
   startDate?: string | null;
@@ -22,12 +24,14 @@ export interface AccountInput {
   loanKind?: LoanKind | null;
 }
 
+const CAN_BE_UNTRACKED: readonly AccountType[] = ['bank', 'cash', 'wallet'];
+
 export function saveAccount(store: Store, input: AccountInput, id?: string): string {
   if (!input.name.trim()) throw new Error('Give the account a name.');
   for (const v of [input.emi, input.loanAmount]) {
     if (v !== null && v !== undefined && (!Number.isSafeInteger(v) || v < 0)) throw new Error('Enter a valid amount.');
   }
-  const values = { ...input, name: input.name.trim() };
+  const values = { ...input, name: input.name.trim(), tracked: CAN_BE_UNTRACKED.includes(input.type) ? input.tracked : true };
   if (!id) return store.insert('accounts', { ...values, isPrivate: input.isPrivate ?? false });
   store.batch(() => {
     const before = store.read.select().from(accounts).where(eq(accounts.id, id)).get();
@@ -89,4 +93,10 @@ export function saveMember(store: Store, input: { name: string; emoji: string; c
     return id;
   }
   return store.insert('members', { ...input, name: input.name.trim(), sort: 100 });
+}
+
+/** An account for money sent to and paid back by a member whose own spending isn't tracked here. */
+export function addMemberAccount(store: Store, member: { id: string; name: string }): string {
+  // Listed after your own accounts.
+  return store.insert('accounts', { name: `${member.name.trim()}’s account`, type: 'bank', ownerId: member.id, openingBalance: 0, tracked: false, sort: 1000 });
 }

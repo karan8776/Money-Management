@@ -9,7 +9,8 @@ import { recordLoanPayment, splitsPayments } from './debts';
 import { accountById } from './reports';
 import { addTransaction } from './transactions';
 
-export type RecurringInput = Omit<RecurringRule, 'id' | 'hlc' | 'deleted'>;
+type BetweenFields = 'forMemberId' | 'payBack';
+export type RecurringInput = Omit<RecurringRule, 'id' | 'hlc' | 'deleted' | BetweenFields> & Partial<Pick<RecurringRule, BetweenFields>>;
 
 export function listRecurring(store: Store): RecurringRule[] {
   return store.read
@@ -84,9 +85,11 @@ export function postDueRecurring(store: Store, todayISO: ISODate): number {
           toAccountId: r.kind === 'transfer' ? r.toAccountId : null,
           categoryId: r.kind === 'transfer' ? null : r.categoryId,
           memberId: r.memberId,
+          forMemberId: r.kind === 'expense' ? r.forMemberId : null,
+          payBack: r.payBack,
           merchant: r.merchant ?? r.name,
           note: r.note,
-          isShared: true,
+          isShared: r.kind !== 'expense' || !r.forMemberId,
           source: 'recurring',
           recurringId: r.id,
           createdAt: new Date().toISOString(),
@@ -121,8 +124,11 @@ export function markPaid(store: Store, rule: RecurringRule, date: ISODate): void
       toAccountId: rule.toAccountId,
       categoryId: rule.categoryId,
       memberId: rule.memberId,
+      forMemberId: rule.forMemberId,
+      payBack: rule.payBack,
       merchant: rule.merchant ?? rule.name,
       note: rule.note,
+      isShared: rule.kind !== 'expense' || !rule.forMemberId,
       source: 'recurring',
       recurringId: rule.id,
     });

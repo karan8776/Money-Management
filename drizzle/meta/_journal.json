@@ -43,6 +43,13 @@
       "when": 1797152272713,
       "tag": "0005_sms_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798020168314,
+      "tag": "0006_between_members",
+      "breakpoints": true
     }
   ]
 }

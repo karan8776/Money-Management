@@ -5,6 +5,8 @@ see where the money goes, stick to budgets, and get on-device suggestions to sav
 
 - **No server, no account, no cloud.** Data lives encrypted on your phones.
 - **Two phones, one family.** Share an encrypted sync file (WhatsApp / Nearby Share) and edits merge automatically.
+- **Between you.** What you pay for your partner, send them and get back, with who owes whom now. Money sent isn't
+  counted as spending, and money returned isn't counted as income.
 - **Goals & net worth.** Inflation-adjusted goals with the monthly SIP each needs, investments with XIRR returns, net
   worth over time and asset allocation.
 - **Debt planner & calculators.** Payoff dates, EMIs split into interest and principal, prepayment savings, avalanche

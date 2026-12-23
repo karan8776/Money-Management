@@ -9,6 +9,7 @@ import { postDueRecurring, deleteRecurring, listRecurring, saveRecurring } from 
 import { linkPayments, recurringSuggestions, ruleFromSuggestion } from '@/repos/recurring-detect';
 import { DEVICE, listAccounts, listCategories, listMembers } from '@/repos/setup';
 import { rescheduleReminders } from '@/platform/reminders';
+import { usePayBack } from '@/ui/between';
 import { useStore } from '@/ui/data';
 import { Button, Callout, Chip, Choices, Field, Hint, IconButton, Section, SegmentedControl, ToggleRow } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
@@ -44,7 +45,7 @@ export default function EditRecurring() {
   const accounts = useMemo(() => listAccounts(store), [store]);
   // Opened from a loan: an EMI transfer into it.
   const loan = !existing && loanId ? accounts.find((a) => a.id === loanId) : undefined;
-  const payFrom = accounts.find((a) => a.type === 'bank') ?? accounts.find((a) => a.id !== loanId);
+  const payFrom = accounts.find((a) => a.tracked && a.type === 'bank') ?? accounts.find((a) => a.tracked && a.id !== loanId);
   const members = useMemo(() => listMembers(store), [store]);
 
   const [name, setName] = useState(from?.name ?? (loan ? `${loan.name} EMI` : (prefill.name ?? '')));
@@ -52,10 +53,13 @@ export default function EditRecurring() {
   const [amount, setAmount] = useState(from ? paiseToInput(from.amount) : loan?.emi ? paiseToInput(loan.emi) : '');
   const [categoryId, setCategoryId] = useState<string | null>(from?.categoryId ?? (loan ? null : (prefill.categoryId ?? null)));
   const [accountId, setAccountId] = useState(
-    from?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts[0]?.id ?? '',
+    from?.accountId ?? (loan ? payFrom?.id : null) ?? store.getDevice(DEVICE.lastAccountId) ?? accounts.find((a) => a.tracked)?.id ?? '',
   );
   const [toAccountId, setToAccountId] = useState<string | null>(from?.toAccountId ?? loan?.id ?? null);
   const [memberId, setMemberId] = useState<string | null>(from ? from.memberId : store.getDevice(DEVICE.meMemberId));
+  const [forMemberId, setForMemberId] = useState<string | null>(from?.forMemberId ?? null);
+  // A rule repeats, so it starts off rather than following today's balance.
+  const [payBackOn, setPayBackOn] = useState(from?.payBack ?? false);
   const [frequency, setFrequency] = useState<Frequency>(from?.frequency ?? 'monthly');
   const [interval, setEvery] = useState(String(from?.interval ?? 1));
   const [nextDate, setNextDate] = useState(from?.nextDate ?? today());
@@ -63,6 +67,11 @@ export default function EditRecurring() {
   const [remindDays, setRemindDays] = useState(from?.remindDaysBefore ?? 1);
   const [active, setActive] = useState(existing?.active ?? true);
   const [error, setError] = useState<string | null>(null);
+
+  // Money to or from an account you only send money to: its owner is the other side, so you are this one.
+  const viaMember = kind === 'transfer' && accounts.some((a) => !a.tracked && (a.id === accountId || a.id === toAccountId));
+  const payer = viaMember ? store.getDevice(DEVICE.meMemberId) : memberId;
+  const payBack = usePayBack({ kind, accountId, toAccountId, memberId: payer, forMemberId }, members, payBackOn);
 
   const cats = useMemo(() => listCategories(store, kind === 'income' ? 'income' : 'expense'), [store, kind]);
 
@@ -91,7 +100,9 @@ export default function EditRecurring() {
           accountId,
           toAccountId: kind === 'transfer' ? toAccountId : null,
           categoryId: kind === 'transfer' ? null : categoryId,
-          memberId,
+          memberId: payer,
+          forMemberId: kind === 'expense' ? forMemberId : null,
+          payBack: payBack?.value ?? false,
           // Kept from the rule (or the payments it was found from), so statements and SMS still match it.
           merchant: from?.merchant ?? null,
           note: from?.note ?? null,
@@ -198,7 +209,7 @@ export default function EditRecurring() {
             body="Choose Transfer and the loan as “To account”, so the debt planner sees what you owe go down."
           />
         ) : null}
-        {members.length > 1 ? (
+        {members.length > 1 && !viaMember ? (
           <Choices label="Who pays / receives">
             {members.map((m) => (
               <Chip key={m.id} compact emoji={m.emoji} selected={memberId === m.id} onPress={() => setMemberId(m.id)}>
@@ -207,6 +218,19 @@ export default function EditRecurring() {
             ))}
           </Choices>
         ) : null}
+        {members.length > 1 && kind === 'expense' ? (
+          <Choices label="For">
+            <Chip compact icon="account-group-outline" selected={forMemberId === null} onPress={() => setForMemberId(null)}>
+              Household
+            </Chip>
+            {members.map((m) => (
+              <Chip key={m.id} compact emoji={m.emoji} selected={forMemberId === m.id} onPress={() => setForMemberId(m.id)} accessibilityLabel={`For ${m.name}`}>
+                {m.name}
+              </Chip>
+            ))}
+          </Choices>
+        ) : null}
+        {payBack ? <ToggleRow title={payBack.title} description={payBack.description} value={payBack.value} onValueChange={setPayBackOn} /> : null}
       </Section>
 
       <Section title="Schedule">

@@ -275,7 +275,7 @@ export function newAccountName(m: BankMessage): string {
 function accountFor(store: Store, m: BankMessage): { id: string; isNew: boolean } {
   const name = newAccountName(m);
   const type = newAccountType(m);
-  const existing = listAccounts(store).find((a) => a.type === type && a.name.toLowerCase() === name.toLowerCase());
+  const existing = listAccounts(store).find((a) => a.tracked && a.type === type && a.name.toLowerCase() === name.toLowerCase());
   if (existing) return { id: existing.id, isNew: false };
   const id = store.insert('accounts', {
     name,

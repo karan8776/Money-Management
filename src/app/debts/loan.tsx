@@ -55,7 +55,7 @@ export default function LoanDetail() {
   const payments = useQuery((s) => loanPayments(s, id), [id]);
   const fy = useQuery((s) => paidThisFinancialYear(s, id, todayISO), [id, todayISO]);
   const lastPaid = useQuery((s) => lastLoanPayment(s, id), [id]);
-  const payFrom = useQuery((s) => listAccounts(s).filter((a) => ['bank', 'cash', 'wallet'].includes(a.type)));
+  const payFrom = useQuery((s) => listAccounts(s).filter((a) => a.tracked && ['bank', 'cash', 'wallet'].includes(a.type)));
 
   const [fromId, setFromId] = useState<string | null>(() => {
     const last = store.getDevice(DEVICE.lastAccountId);

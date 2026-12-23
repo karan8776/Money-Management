@@ -210,4 +210,18 @@ describe('csv', () => {
     expect(importTransactionsCsv(other, csv)).toMatchObject({ imported: 0, skippedDuplicates: 1 });
     expect(importTransactionsCsv(other, 'Date,Type,Amount\nbad,expense,1\n').errors).toHaveLength(1);
   });
+
+  it('keeps who a payment was for and whether it is paid back; older files without those columns still import', () => {
+    const { s, bank } = family();
+    const [me, partner] = listMembers(s);
+    addTransaction(s, { date: '2026-12-01', amount: 2_000_00, kind: 'expense', accountId: bank, memberId: me.id, forMemberId: partner.id, payBack: true, merchant: 'Myntra' });
+    const other = family('bbbb').s;
+    importTransactionsCsv(other, transactionsToCsv(s));
+    expect(listTransactions(other)[0]).toMatchObject({ forMemberId: listMembers(other)[1].id, payBack: true });
+
+    const old = family('cccc').s;
+    const r = importTransactionsCsv(old, 'Date,Type,Amount,Account,Merchant\n2026-12-01,expense,500,HDFC,Myntra\n');
+    expect(r).toMatchObject({ imported: 1, errors: [] });
+    expect(listTransactions(old)[0]).toMatchObject({ forMemberId: null, payBack: false });
+  });
 });

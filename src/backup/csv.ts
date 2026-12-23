@@ -6,7 +6,7 @@ import { listTransactions, type TxFilter } from '@/repos/transactions';
 import { listAccounts, listCategories, listMembers } from '@/repos/setup';
 import type { TxKind } from '@/db/schema';
 
-export const CSV_COLUMNS = ['Date', 'Type', 'Amount', 'Category', 'Account', 'To account', 'Paid by', 'Merchant', 'Note', 'Shared', 'Source'] as const;
+export const CSV_COLUMNS = ['Date', 'Type', 'Amount', 'Category', 'Account', 'To account', 'Paid by', 'Merchant', 'Note', 'Shared', 'Source', 'For', 'Pay back'] as const;
 
 /** Transactions as CSV that opens in Excel or Google Sheets. Amounts are rupees. */
 export function transactionsToCsv(store: Store, filter: TxFilter = {}): string {
@@ -28,6 +28,8 @@ export function transactionsToCsv(store: Store, filter: TxFilter = {}): string {
       t.note ?? '',
       t.isShared ? 'yes' : 'no',
       t.source,
+      t.forMemberId ? mems.get(t.forMemberId) ?? '' : '',
+      t.payBack ? 'yes' : 'no',
     ]);
   // Prefix a BOM so Excel detects UTF-8 (₹ and Indian-language text).
   return '﻿' + Papa.unparse({ fields: [...CSV_COLUMNS], data: rows });
@@ -93,6 +95,8 @@ export function importTransactionsCsv(store: Store, text: string): CsvImportResu
         toAccountId,
         categoryId: kind === 'transfer' ? null : cats.get(norm(row.Category)) ?? null,
         memberId: mems.get(norm(row['Paid by'])) ?? null,
+        forMemberId: kind === 'expense' ? mems.get(norm(row.For)) ?? null : null,
+        payBack: kind !== 'income' && norm(row['Pay back']) === 'yes',
         merchant,
         note: (row.Note ?? '').trim() || null,
         isShared: norm(row.Shared) !== 'no',

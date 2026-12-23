@@ -123,6 +123,14 @@ export default function More() {
             description="Rent, EMI, SIP, salary, subscriptions"
             onPress={go('/recurring')}
           />
+          {members.length > 1 ? (
+            <ListRow
+              icon="account-switch-outline"
+              title="Between you"
+              description="Paid for each other, sent and paid back"
+              onPress={go('/between')}
+            />
+          ) : null}
         </ListGroup>
       </Animated.View>
 

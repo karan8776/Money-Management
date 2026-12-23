@@ -154,8 +154,11 @@ export interface AccountBalance {
   valuedOn: ISODate | null;
 }
 
-/** Balance = opening + income − expenses − transfers out + transfers in, up to `asOf` (inclusive). */
-export function accountBalances(store: Store, asOf?: ISODate): AccountBalance[] {
+/**
+ * Balance = opening + income − expenses − transfers out + transfers in, up to `asOf` (inclusive).
+ * Accounts that aren't tracked are left out unless asked for: the app doesn't see what is spent from them.
+ */
+export function accountBalances(store: Store, asOf?: ISODate, opts: { untracked?: boolean } = {}): AccountBalance[] {
   const dateCond = asOf ? sql`${transactions.date} <= ${asOf}` : sql`1 = 1`;
   const flows = store.read
     .select({
@@ -182,7 +185,7 @@ export function accountBalances(store: Store, asOf?: ISODate): AccountBalance[] 
     }
   }
   const latest = latestValuations(store, asOf);
-  return listAccounts(store).map((a) => {
+  return listAccounts(store).filter((a) => a.tracked || opts.untracked).map((a) => {
     const balance = a.openingBalance + (delta.get(a.id) ?? 0);
     const v = latest.get(a.id);
     const value = v ? v.value + flowsBetween(store, a.id, v.date, asOf) : balance;
